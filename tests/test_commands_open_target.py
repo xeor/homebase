@@ -15,7 +15,7 @@ def test_open_profile_spec_falls_back_to_first() -> None:
 
 @pytest.mark.parametrize(
     ("profile", "backend"),
-    [("herdr_tab_goto", "herdr"), ("tmux_tab", "tmux"), ("shell_cd", "tmux")],
+    [("herdr_tab_goto", "herdr"), ("herdr_workspace_load", "herdr"), ("tmux_tab", "tmux"), ("shell_cd", "tmux")],
 )
 def test_open_with_mode_routes_by_profile(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, profile: str, backend: str
@@ -25,7 +25,7 @@ def test_open_with_mode_routes_by_profile(
     monkeypatch.setattr(
         open_target.herdr_panes,
         "open_with_mode",
-        lambda path, spec, *, open_shell_in_dir: seen.append(("herdr", path)) or 3,
+        lambda path, spec, *, open_shell_in_dir, open_with_load: seen.append(("herdr", path)) or 3,
     )
     monkeypatch.setattr(
         open_target.tmux_flow,

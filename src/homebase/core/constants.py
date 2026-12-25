@@ -586,6 +586,17 @@ OPEN_MODE_PROFILES: list[dict[str, object]] = [
         "goto_loaded": True,
         "fallback_cd": True,
     },
+    {
+        "id": "herdr_workspace_load",
+        "name": "Open new herdr workspace + saved layout, or goto existing pane",
+        "note": "goto-or-load",
+        "backend": "herdr",
+        "herdr_new": "workspace",
+        "use_tmux": False,
+        "run_load": True,
+        "goto_loaded": True,
+        "fallback_cd": True,
+    },
 ]
 BASE_META_ALLOWED_KEYS: set[str] = {
     "tags",

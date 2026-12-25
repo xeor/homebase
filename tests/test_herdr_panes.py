@@ -102,7 +102,7 @@ def test_find_panes_for_cwd(tmp_path: Path) -> None:
 
 def test_open_new_tab_uses_current_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     fake = FakeHerdr({"tab.create": {"root_pane": {"pane_id": "w1:p9"}}})
-    assert panes.open_new(tmp_path, "tab", call=fake) == "w1:p9"
+    assert panes.open_new(tmp_path, "tab", call=fake) == {"pane_id": "w1:p9"}
     assert fake.calls[-1] == ("tab.create", {"cwd": str(tmp_path), "label": tmp_path.name, "focus": True})
     monkeypatch.setenv("HERDR_ENV", "1")
     monkeypatch.setenv("HERDR_PANE_ID", "w1:p1")
@@ -113,7 +113,7 @@ def test_open_new_tab_uses_current_workspace(monkeypatch: pytest.MonkeyPatch, tm
 
 def test_open_new_workspace(tmp_path: Path) -> None:
     fake = FakeHerdr({"workspace.create": {"root_pane": "odd"}})
-    assert panes.open_new(tmp_path, "workspace", call=fake) == ""
+    assert panes.open_new(tmp_path, "workspace", call=fake) == {}
     assert fake.calls == [
         ("workspace.create", {"cwd": str(tmp_path), "label": tmp_path.name, "focus": True})
     ]
@@ -134,30 +134,51 @@ def _never_cd(_path: Path) -> int:
     raise AssertionError("must not cd")
 
 
+def _never_load(_path: Path) -> str:
+    raise AssertionError("must not load a layout")
+
+
+def test_open_with_mode_loads_layout_unless_a_pane_exists(tmp_path: Path) -> None:
+    spec = {"goto_loaded": True, "herdr_new": "workspace", "run_load": True}
+    loaded: list[Path] = []
+    fake = FakeHerdr(_listing())
+    assert panes.open_with_mode(
+        tmp_path, spec, open_shell_in_dir=_never_cd,
+        open_with_load=lambda p: loaded.append(p) or "ok", call=fake, available=lambda: True,
+    ) == 0
+    assert loaded == [tmp_path]
+    fake = FakeHerdr(_listing(("w1:p2", tmp_path)))
+    assert panes.open_with_mode(
+        tmp_path, spec, open_shell_in_dir=_never_cd, open_with_load=_never_load,
+        call=fake, available=lambda: True,
+    ) == 0
+    assert fake.calls[-1] == ("pane.focus", {"pane_id": "w1:p2"})
+
+
 def test_open_with_mode_goes_to_existing_pane(tmp_path: Path) -> None:
     fake = FakeHerdr(_listing(("w1:p2", tmp_path)))
     spec = {"goto_loaded": True, "herdr_new": "workspace"}
-    assert panes.open_with_mode(tmp_path, spec, open_shell_in_dir=_never_cd, call=fake, available=lambda: True) == 0
+    assert panes.open_with_mode(tmp_path, spec, open_shell_in_dir=_never_cd, open_with_load=_never_load, call=fake, available=lambda: True) == 0
     assert fake.calls[-1] == ("pane.focus", {"pane_id": "w1:p2"})
 
 
 def test_open_with_mode_opens_new_when_nothing_matches(tmp_path: Path) -> None:
     fake = FakeHerdr(_listing())
     spec = {"goto_loaded": True, "herdr_new": "workspace"}
-    assert panes.open_with_mode(tmp_path, spec, open_shell_in_dir=_never_cd, call=fake, available=lambda: True) == 0
+    assert panes.open_with_mode(tmp_path, spec, open_shell_in_dir=_never_cd, open_with_load=_never_load, call=fake, available=lambda: True) == 0
     assert fake.calls[-1][0] == "workspace.create"
 
 
 def test_open_with_mode_reports_herdr_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fake = FakeHerdr({"tab.create": HerdrError("herdr tab.create: boom")})
-    assert panes.open_with_mode(tmp_path, {}, open_shell_in_dir=_never_cd, call=fake, available=lambda: True) == 1
+    assert panes.open_with_mode(tmp_path, {}, open_shell_in_dir=_never_cd, open_with_load=_never_load, call=fake, available=lambda: True) == 1
     assert "boom" in capsys.readouterr().err
 
 
 def test_open_with_mode_without_herdr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     cds: list[Path] = []
-    assert panes.open_with_mode(tmp_path, {}, open_shell_in_dir=lambda p: cds.append(p) or 0) == 0
+    assert panes.open_with_mode(tmp_path, {}, open_shell_in_dir=lambda p: cds.append(p) or 0, open_with_load=_never_load) == 0
     assert cds == [tmp_path]
     spec = {"fallback_cd": False}
-    assert panes.open_with_mode(tmp_path, spec, open_shell_in_dir=_never_cd, available=lambda: False) == 1
+    assert panes.open_with_mode(tmp_path, spec, open_shell_in_dir=_never_cd, open_with_load=_never_load, available=lambda: False) == 1
     assert "running herdr" in capsys.readouterr().err

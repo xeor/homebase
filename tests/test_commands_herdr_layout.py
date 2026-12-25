@@ -192,3 +192,59 @@ def test_load_outside_herdr(base: Path, tmp_path: Path, monkeypatch: pytest.Monk
 
 def test_layout_module_used_for_paths(base: Path) -> None:
     assert layout.project_root(base / "proj", base) == base.resolve() / "proj"
+
+
+def _opening_space(cwd: Path) -> FakeHerdr:
+    fake = _fresh_space(cwd)
+    fake.results["workspace.create"] = {
+        "root_pane": {"pane_id": "w1:p1", "tab_id": "w1:t1", "workspace_id": "w1"}
+    }
+    return fake
+
+
+def test_open_workspace_with_layout_loads_and_closes_start_tab(base: Path, tmp_path: Path) -> None:
+    _write_saved(base)
+    fake = _opening_space(base / "proj")
+    sdir = tmp_path / "st"
+    during: list[str | None] = []
+    applied = fake.results["layout.apply"]
+    fake.results["layout.apply"] = lambda _p: during.append(cmd.space_state(sdir, "w1")) or applied
+    status = cmd.open_workspace_with_layout(base / "proj", base, call=fake, state_dir=sdir)
+    assert status == "opened in herdr: new workspace + layout (1 tab, 1 pane)"
+    assert fake.methods()[0] == "workspace.create"
+    assert fake.calls[-1] == ("tab.close", {"tab_id": "w1:t1"})
+    # The shell hook's `load --ask` must stay out of the new space.
+    assert during == [cmd.STATE_LOADING]
+    assert cmd.space_state(sdir, "w1") == cmd.STATE_DONE
+
+
+@pytest.mark.parametrize("content", [None, "{", '{"version": 9}'])
+def test_open_workspace_without_usable_layout_stays_plain(
+    base: Path, tmp_path: Path, content: str | None
+) -> None:
+    if content is not None:
+        _write_saved(base).write_text(content)
+    fake = _opening_space(base / "proj")
+    status = cmd.open_workspace_with_layout(base / "proj", base, call=fake, state_dir=tmp_path / "st")
+    assert ("no saved layout" if content is None else "layout not loaded") in status
+    assert fake.methods() == ["workspace.create"]
+    assert cmd.space_state(tmp_path / "st", "w1") is None
+
+
+def test_open_workspace_ignores_layout_for_subdirectory(base: Path, tmp_path: Path) -> None:
+    _write_saved(base)
+    sub = base / "proj" / "sub"
+    sub.mkdir()
+    fake = _opening_space(sub)
+    cmd.open_workspace_with_layout(sub, base, call=fake, state_dir=tmp_path / "st")
+    assert fake.methods() == ["workspace.create"]
+
+
+def test_open_workspace_reports_failed_load(base: Path, tmp_path: Path) -> None:
+    _write_saved(base)
+    fake = _opening_space(base / "proj")
+    fake.results["layout.apply"] = {}
+    with pytest.raises(cmd.HerdrError, match="loading the layout"):
+        cmd.open_workspace_with_layout(base / "proj", base, call=fake, state_dir=tmp_path / "st")
+    assert cmd.space_state(tmp_path / "st", "w1") == cmd.STATE_DONE
+    assert "tab.close" not in fake.methods()

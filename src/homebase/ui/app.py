@@ -52,6 +52,7 @@ from ..commands.archive import (
     delete_internal,
     is_packed_archive_path,
 )
+from ..commands.herdr_layout import open_workspace_with_layout
 from ..config import cache_profile as cache_profile_config
 from ..config.prefs import (
     _merge_table_columns_for_view,
@@ -3254,14 +3255,19 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
                 row, herdr_panes.goto_candidates(row.path)
             ):
                 return True
-            herdr_panes.open_new(row.path, kind)
-        except HerdrError as exc:
+            if bool(spec.get("run_load", False)):
+                status = open_workspace_with_layout(row.path, self.base_dir)
+            else:
+                herdr_panes.open_new(row.path, kind)
+                status = f"opened in herdr: new {kind}"
+        except (HerdrError, OSError) as exc:
             self._log(f"herdr open failed: {exc}", "error")
             self._set_runtime_status("herdr open failed", "error", ttl_s=14.0)
             self._refresh_side()
             return True
-        self._log(f"opened in herdr: new {kind}", "info")
-        self._set_runtime_status(f"opened in herdr: new {kind}", "info", ttl_s=10.0)
+        level = "warn" if "not loaded" in status else "info"
+        self._log(status, level)
+        self._set_runtime_status(status, level, ttl_s=10.0)
         self._refresh_side()
         return True
 

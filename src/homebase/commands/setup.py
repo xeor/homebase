@@ -47,6 +47,8 @@ def print_help() -> None:
         ),
         ("b tmux load [dir]", "load .tmuxp.yaml into tmux"),
         ("b tmux save [dir]", "save current tmux window to .tmuxp.yaml"),
+        ("b herdr load [dir]", "load the project's saved herdr layout into this space"),
+        ("b herdr save", "save this herdr space to .base-state/herdr-layout.json"),
         ("b archive mv [path]", "archive directory"),
         ("b archive ls [path]", "list matching archives"),
         ("b archive undo [path]", "restore most recent archive by target path"),

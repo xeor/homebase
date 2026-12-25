@@ -340,7 +340,7 @@ new:
 
 # Default open behavior for UI open actions.
 open_mode:
-  # Profiles:
+  # Profiles (tmux/herdr comparison: README.md "Open Mode"):
   #   shell_cd                  close b and cd to project
   #   tmux_tab                  open new tmux window
   #   tmux_tab_load             goto matching tmux pane, else new tmux window
@@ -348,6 +348,7 @@ open_mode:
   #   herdr_tab                 open new herdr tab in the current workspace
   #   herdr_tab_goto            goto matching herdr pane, else new herdr tab
   #   herdr_workspace           goto matching herdr pane, else new herdr workspace
+  #   herdr_workspace_load      goto matching herdr pane, else new herdr workspace + saved layout
   profile: shell_cd
   # Optional tmux session name/id used when b runs outside tmux.
   # If omitted, one discoverable tmux session is used automatically.

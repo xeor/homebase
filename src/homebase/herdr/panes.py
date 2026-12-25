@@ -106,9 +106,11 @@ def focus_pane(pane_id: str, *, call: HerdrCall = herdr_client.call) -> None:
     call("pane.focus", {"pane_id": pane_id})
 
 
-def open_new(path: Path, kind: str, *, call: HerdrCall = herdr_client.call) -> str:
+def open_new(
+    path: Path, kind: str, *, call: HerdrCall = herdr_client.call
+) -> dict[str, Any]:
     """Open ``path`` in a new herdr tab (current workspace) or workspace.
-    Returns the new pane id."""
+    Returns the new root pane (pane_id, tab_id, workspace_id)."""
     params: dict[str, Any] = {"cwd": str(path), "label": path.name, "focus": True}
     if kind == "workspace":
         result = call("workspace.create", params)
@@ -118,7 +120,7 @@ def open_new(path: Path, kind: str, *, call: HerdrCall = herdr_client.call) -> s
             params["workspace_id"] = workspace_id
         result = call("tab.create", params)
     root = result.get("root_pane", {})
-    return str(root.get("pane_id", "")) if isinstance(root, dict) else ""
+    return root if isinstance(root, dict) else {}
 
 
 def goto_candidates(path: Path, *, call: HerdrCall = herdr_client.call) -> list[PaneRef]:
@@ -132,10 +134,12 @@ def open_with_mode(
     spec: dict[str, object],
     *,
     open_shell_in_dir: Callable[[Path], int],
+    open_with_load: Callable[[Path], str],
     call: HerdrCall = herdr_client.call,
     available: Callable[[], bool] = lambda: herdr_client.socket_path() is not None,
 ) -> int:
-    """`b open` / Enter for a herdr open profile."""
+    """`b open` for a herdr open profile. ``open_with_load`` opens a workspace
+    with the project's saved layout and returns a status line."""
     if not available():
         if bool(spec.get("fallback_cd", True)):
             return open_shell_in_dir(path)
@@ -147,8 +151,11 @@ def open_with_mode(
             if panes:
                 focus_pane(panes[0].pane_id, call=call)
                 return 0
-        open_new(path, str(spec.get("herdr_new", "tab")), call=call)
-    except HerdrError as exc:
+        if bool(spec.get("run_load", False)):
+            print(open_with_load(path))
+        else:
+            open_new(path, str(spec.get("herdr_new", "tab")), call=call)
+    except (HerdrError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     return 0

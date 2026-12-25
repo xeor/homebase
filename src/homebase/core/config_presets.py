@@ -358,7 +358,7 @@ def build_presets(env: ConfigEnv) -> list[ConfigPreset]:
                     kind="choice",
                     default="shell_cd",
                     choices=tuple(str(p["id"]) for p in OPEN_MODE_PROFILES),
-                    help="shell_cd / tmux_tab / tmux_tab_load / tmux_tab_load_or_goto / herdr_tab / herdr_tab_goto / herdr_workspace.",
+                    help="shell_cd / tmux_tab / tmux_tab_load / tmux_tab_load_or_goto / herdr_tab / herdr_tab_goto / herdr_workspace / herdr_workspace_load.",
                 ),
             ),
         ),

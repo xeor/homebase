@@ -22,6 +22,7 @@ from ..core.constants import (
 )
 from ..herdr import client as herdr_client
 from ..herdr import layout as herdr_layout
+from ..herdr import panes as herdr_panes
 from ..herdr.client import HerdrCall, HerdrError
 
 STATE_LOADING = "loading"
@@ -161,6 +162,32 @@ def _ask(root: Path, layout: dict[str, Any], prompt: Prompt) -> bool:
     return answer is not None and answer.strip().lower() in ("", "y", "yes")
 
 
+def _load_into_space(
+    layout: dict[str, Any],
+    workspace_id: str,
+    root: Path,
+    start_tab: str,
+    *,
+    call: HerdrCall,
+    state_dir: Path,
+) -> None:
+    """Apply ``layout``, then close ``start_tab`` (when given). The state keeps
+    `save` and the shell hook's `load --ask` out of the space meanwhile."""
+    set_space_state(state_dir, workspace_id, STATE_LOADING)
+    try:
+        herdr_layout.apply_space(layout, workspace_id, root, call=call)
+    except (KeyError, ValueError) as exc:
+        raise HerdrError(f"loading the layout: {exc}") from exc
+    finally:
+        set_space_state(state_dir, workspace_id, STATE_DONE)
+    if start_tab:
+        # May close the pane this process runs in: always the last step.
+        try:
+            call("tab.close", {"tab_id": start_tab})
+        except HerdrError as exc:
+            raise HerdrError(f"closing the start tab: {exc}") from exc
+
+
 def cmd_herdr_load(
     base_dir: Path,
     dir_path: str = ".",
@@ -196,19 +223,42 @@ def cmd_herdr_load(
     if ask and (not fresh or not _ask(root, layout, prompt)):
         set_space_state(sdir, workspace_id, STATE_DONE)
         return 0
-    set_space_state(sdir, workspace_id, STATE_LOADING)
     try:
-        herdr_layout.apply_space(layout, workspace_id, root, call=call)
-    except (HerdrError, KeyError, ValueError) as exc:
-        set_space_state(sdir, workspace_id, STATE_DONE)
+        _load_into_space(
+            layout, workspace_id, root, tab_id if fresh else "", call=call, state_dir=sdir
+        )
+    except HerdrError as exc:
         print(f"b herdr load: {exc}", file=sys.stderr)
         return 1
-    set_space_state(sdir, workspace_id, STATE_DONE)
-    if fresh and tab_id:
-        # Closes this pane (and this process): always the last step.
-        try:
-            call("tab.close", {"tab_id": tab_id})
-        except HerdrError as exc:
-            print(f"b herdr load: closing the start tab: {exc}", file=sys.stderr)
-            return 1
     return 0
+
+
+def open_workspace_with_layout(
+    path: Path,
+    base_dir: Path,
+    *,
+    call: HerdrCall = herdr_client.call,
+    state_dir: Path | None = None,
+) -> str:
+    """Open ``path`` in a new workspace and load its saved layout there.
+    Without a usable layout the workspace stays plain; returns what happened."""
+    sdir = state_dir or default_state_dir()
+    root = herdr_layout.project_root(path, base_dir)
+    saved = layout_path(root) if root is not None and root == path.resolve() else None
+    layout: dict[str, Any] | None = None
+    problem = "no saved layout"
+    if saved is not None and saved.is_file():
+        try:
+            layout = read_layout(saved)
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            problem = f"layout not loaded: {saved}: {exc}"
+    pane = herdr_panes.open_new(path, "workspace", call=call)
+    if layout is None or root is None:
+        return f"opened in herdr: new workspace ({problem})"
+    workspace_id = str(pane.get("workspace_id", ""))
+    if not workspace_id:
+        raise HerdrError("herdr workspace.create: no workspace id, layout not loaded")
+    _load_into_space(
+        layout, workspace_id, root, str(pane.get("tab_id", "")), call=call, state_dir=sdir
+    )
+    return f"opened in herdr: new workspace + layout ({herdr_layout.summary(layout)})"

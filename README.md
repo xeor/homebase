@@ -434,6 +434,37 @@ Most used top-level sections:
 
 ### Open Mode
 
+What Enter in the TUI and `b open` do, in `<base>/.homebase/config.yaml`
+(one run only: `b --open-mode <profile>`):
+
+```yaml
+open_mode:
+  profile: herdr_workspace_load
+```
+
+| Behavior | tmux | herdr |
+|---|---|---|
+| Always open new | `tmux_tab` | `herdr_tab` |
+| Goto existing pane, else new tab | `tmux_tab_load` | `herdr_tab_goto` |
+| Goto existing pane, else new workspace | - | `herdr_workspace` |
+| Goto existing pane, else new + saved layout | `tmux_tab_load_or_goto` | `herdr_workspace_load` |
+
+`shell_cd` (default) uses neither: exit `b` and cd to the project.
+
+| | tmux | herdr |
+|---|---|---|
+| Layout file | `.tmuxp.yaml` | `.base-state/herdr-layout.json` |
+| Save / load | `b tmux save` / `b tmux load` | `b herdr save` / `b herdr load` |
+| Commands in a loaded layout | run by tmuxp | typed, not run |
+| Target from outside | `open_mode.tmux_session`, `--tmux-session` | `$HERDR_SOCKET_PATH`, else the default socket |
+| Brings the terminal app to front (macOS) | yes, `tmux_focus.method` | no |
+| Pane query types | `tmux_open_panes`, `tmux_editor_commands` | `herdr_open_panes`, `herdr_editor_commands` |
+
+`open_panes` and `editor_commands` match both. Layout files are not
+converted between the two.
+
+#### tmux
+
 Tmux profiles can be used from a terminal that is not itself inside
 tmux. If exactly one discoverable tmux session is running, Homebase
 uses it. If multiple sessions or tmux sockets are active, set
@@ -450,10 +481,10 @@ The `herdr_*` profiles open projects in [herdr](https://herdr.dev)
 over its socket API (`$HERDR_SOCKET_PATH`, else
 `~/.config/herdr/herdr.sock`):
 
-- `herdr_tab`: new tab in the current workspace.
-- `herdr_tab_goto`: focus a pane already in the project, else new tab.
-- `herdr_workspace`: focus a pane already in the project, else a new
-  workspace named after the project.
+- New tabs open in the current workspace; new workspaces are named after
+  the project.
+- `herdr_workspace_load` without a usable layout file opens a plain
+  workspace and says why.
 
 They work from inside herdr and from a plain terminal while herdr runs.
 Without a herdr server they fall back to `shell_cd`. herdr panes also
