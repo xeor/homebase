@@ -32,6 +32,7 @@ class DaemonStatus:
     active_rows: int = -1
     archived_rows: int = -1
     health_issues: int = -1
+    health_summary: str = ""
     health_ts: float = 0.0
     health_took_s: float = 0.0
     warm_ts: float = 0.0
@@ -79,6 +80,7 @@ def read_daemon_status(base_dir: Path) -> DaemonStatus | None:
             active_rows=int(raw.get("active_rows", -1)),
             archived_rows=int(raw.get("archived_rows", -1)),
             health_issues=int(raw.get("health_issues", -1)),
+            health_summary=str(raw.get("health_summary", "")),
             health_ts=float(raw.get("health_ts", 0.0)),
             health_took_s=float(raw.get("health_took_s", 0.0)),
             warm_ts=float(raw.get("warm_ts", 0.0)),

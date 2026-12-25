@@ -1,149 +1,25 @@
 from __future__ import annotations
 
-import threading
-import time
 from typing import Any
 
-from textual.widgets import Static
-
-from ...cache.api import (
-    cache_load_worktree_health,
-    cache_save_worktree_health,
-)
 from ...core.utils import WIDGET_API_ERRORS
 from ...workspace.health import (
+    WorktreeIssue,
     audit_workspace,
     repair_issue,
 )
-from ...workspace.health_scan import issue_to_dict, scan_worktree_health
-
-SCAN_BUDGET_S = 0.2
-
-BANNER_ID = "#worktree_health_banner"
 
 
-def _is_idle(app: Any) -> bool:
-    if bool(getattr(app, "query_apply_pending", False)):
-        return False
-    if int(getattr(app, "_busy_depth", 0)) > 0:
-        return False
-    critical = getattr(app, "_critical_job_active", None)
-    if callable(critical) and critical():
-        return False
-    return True
-
-
-def load_initial_health(app: Any) -> None:
-    cached = cache_load_worktree_health(app.base_dir)
-    if cached is None:
-        app.worktree_health_issues = []
-        app.worktree_health_last_scan_ts = 0
-        _paint_banner(app)
-        return
-    scan_at, issues = cached
-    app.worktree_health_issues = list(issues)
-    app.worktree_health_last_scan_ts = int(scan_at)
-    if issues and not getattr(app, "worktree_health_dismissed", False):
-        _announce(app, issues)
-    _paint_banner(app)
-
-
-def maybe_refresh_worktree_health(app: Any, *, interval_s: float) -> None:
-    if getattr(app, "fast_exit_requested", False):
-        return
-    if getattr(app, "worktree_health_refresh_running", False):
-        return
-    if not _is_idle(app):
-        return
-    now = time.time()
-    last = float(getattr(app, "worktree_health_refresh_last_ts", 0.0))
-    cursor = list(getattr(app, "worktree_health_scan_cursor", []) or [])
-    if not cursor and now - last < interval_s:
-        return
-    app.worktree_health_refresh_last_ts = now
-    is_owner = getattr(app, "_is_cache_owner", None)
-    if callable(is_owner) and not is_owner():
-        reload_health_from_cache(app)
-        return
-
-    app.worktree_health_refresh_running = True
-    base_dir = app.base_dir
-
-    def worker() -> None:
-        try:
-            cur_cursor = list(getattr(app, "worktree_health_scan_cursor", []) or [])
-            aggregate, remaining, visited, now_scan = scan_worktree_health(
-                base_dir, cur_cursor, budget_s=SCAN_BUDGET_S
-            )
-            app.call_from_thread(
-                on_worktree_health_refresh_done,
-                app,
-                aggregate,
-                now_scan,
-                remaining,
-                visited,
-            )
-        except (OSError, ValueError):
-            app.call_from_thread(_clear_refresh_running, app)
-
-    threading.Thread(target=worker, daemon=True).start()
-
-
-def reload_health_from_cache(app: Any) -> None:
-    """Pick up the cache owner's latest sweep without scanning."""
-    cached = cache_load_worktree_health(app.base_dir)
-    if cached is None:
-        return
-    scan_at, issues = cached
-    if int(scan_at) <= int(getattr(app, "worktree_health_last_scan_ts", 0)):
-        return
-    on_worktree_health_refresh_done(app, list(issues), int(scan_at))
-
-
-def _clear_refresh_running(app: Any) -> None:
-    app.worktree_health_refresh_running = False
-
-
-def on_worktree_health_refresh_done(
-    app: Any,
-    issues: list[dict[str, object]],
-    scan_at: int,
-    remaining_cursor: list[str] | None = None,
-    visited: int = 0,
-) -> None:
-    app.worktree_health_refresh_running = False
-    app.worktree_health_scan_cursor = list(remaining_cursor or [])
-    prev = list(app.worktree_health_issues or [])
-    app.worktree_health_issues = list(issues)
-    app.worktree_health_last_scan_ts = int(scan_at)
-    count_changed = len(prev) != len(issues)
-    if count_changed:
-        app.worktree_health_dismissed = False
-    if not issues:
-        if prev:
-            app._log("worktree health: clean", "info")
-        _paint_banner(app)
-        return
-    if getattr(app, "worktree_health_dismissed", False) and not count_changed:
-        _paint_banner(app)
-        return
-    _announce(app, issues)
-    _paint_banner(app)
-
-
-def dismiss_worktree_health(app: Any) -> None:
-    app.worktree_health_dismissed = True
-    _paint_banner(app)
+def _fixable_issues(app: Any) -> list[WorktreeIssue]:
+    return [issue for issue in audit_workspace(app.base_dir) if issue.fixable]
 
 
 def action_fix_worktrees(app: Any) -> None:
     """Entry from the action picker. Shows a confirm modal with the
     list of issues, then runs the fix and shows a result modal."""
-    issues = audit_workspace(app.base_dir)
+    issues = _fixable_issues(app)
     if not issues:
-        app._log("worktree health: clean", "info")
-        app.worktree_health_issues = []
-        _paint_banner(app)
+        app._log("worktree health: nothing to auto-fix, see `b health`", "info")
         _show_clean_result(app)
         return
 
@@ -178,18 +54,12 @@ def _on_confirm_fix(app: Any, ok: bool | None, issues: list) -> None:
     else:
         app._log(f"worktree fix applied {applied}", "info")
 
-    refreshed = [issue_to_dict(issue) for issue in audit_workspace(app.base_dir)]
-    cache_save_worktree_health(app.base_dir, int(time.time()), refreshed)
-    app.worktree_health_issues = refreshed
-    app.worktree_health_last_scan_ts = int(time.time())
-    app.worktree_health_dismissed = False
-    _paint_banner(app)
     _show_fix_result(
         app,
         applied=applied,
         failed=failed,
         per_issue=per_issue,
-        remaining=len(refreshed),
+        remaining=len(_fixable_issues(app)),
     )
 
 
@@ -250,11 +120,11 @@ def _show_fix_result(
 
 def _show_clean_result(app: Any) -> None:
     title = "Worktree fix: nothing to do"
-    summary = "audit found no issues to repair"
+    summary = "nothing homebase can repair by itself; `b health` lists the rest"
     _push_result_screen(app, title, summary, "", "info")
     notifier = getattr(app, "notify", None)
     if callable(notifier):
-        notifier("worktree health: clean", severity="information")
+        notifier("worktree health: nothing to auto-fix", severity="information")
 
 
 def _push_result_screen(
@@ -269,53 +139,4 @@ def _push_result_screen(
         return
 
 
-def _paint_banner(app: Any) -> None:
-    try:
-        banner = app.query_one(BANNER_ID, Static)
-    except WIDGET_API_ERRORS:
-        return
-    issues = list(getattr(app, "worktree_health_issues", []) or [])
-    dismissed = bool(getattr(app, "worktree_health_dismissed", False))
-    if not issues or dismissed:
-        banner.update("")
-        banner.remove_class("visible")
-        return
-    kinds: dict[str, int] = {}
-    for issue in issues:
-        key = str(issue.get("kind", "unknown"))
-        kinds[key] = kinds.get(key, 0) + 1
-    breakdown = ", ".join(f"{k}:{n}" for k, n in sorted(kinds.items()))
-    banner.update(
-        f"⚠ worktree health: {len(issues)} issue(s) [{breakdown}] — "
-        f"open Actions (ctrl+a) → Notifications  ·  ctrl+x to dismiss"
-    )
-    banner.add_class("visible")
-
-
-def _announce(app: Any, issues: list[dict[str, object]]) -> None:
-    kinds: dict[str, int] = {}
-    for issue in issues:
-        key = str(issue.get("kind", "unknown"))
-        kinds[key] = kinds.get(key, 0) + 1
-    breakdown = ", ".join(f"{kind}:{count}" for kind, count in sorted(kinds.items()))
-    lines = [
-        f"worktree health: {len(issues)} issue(s) [{breakdown}] — "
-        f"open Actions (ctrl+a) → Notifications → 'Fix worktree health'"
-    ]
-    for issue in issues:
-        kind = str(issue.get("kind", "unknown"))
-        path = str(issue.get("path", "")) or "(no path)"
-        detail = str(issue.get("detail", "")).strip()
-        suffix = f": {detail}" if detail else ""
-        lines.append(f"  - [{kind}] {path}{suffix}")
-    app._log("\n".join(lines), "warn")
-
-
-__all__ = [
-    "load_initial_health",
-    "maybe_refresh_worktree_health",
-    "on_worktree_health_refresh_done",
-    "dismiss_worktree_health",
-    "action_fix_worktrees",
-    "BANNER_ID",
-]
+__all__ = ["action_fix_worktrees"]

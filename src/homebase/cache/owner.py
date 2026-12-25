@@ -2,7 +2,7 @@
 
 One process per base holds the owner lock: `b daemon` while it runs, else
 the first TUI that gets it. Only the owner runs full rescans, reconcile and
-the git / worktree-health sweeps. Other processes read the cache, write rows
+the git sweeps. Other processes read the cache, write rows
 for the user's own actions, and ask the owner for a rescan through the
 request file."""
 from __future__ import annotations

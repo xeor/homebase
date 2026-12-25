@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -8,21 +9,6 @@ import pytest
 
 from homebase.ui.sync import worktree_health
 from homebase.workspace.health import WorktreeIssue
-
-
-class _Banner:
-    def __init__(self) -> None:
-        self.text = ""
-        self.classes: set[str] = set()
-
-    def update(self, text: str) -> None:
-        self.text = text
-
-    def add_class(self, name: str) -> None:
-        self.classes.add(name)
-
-    def remove_class(self, name: str) -> None:
-        self.classes.discard(name)
 
 
 class _RecordedScreen:
@@ -47,27 +33,17 @@ def _result_cls_factory():
 
 
 def _make_app(tmp_path: Path) -> SimpleNamespace:
-    banner = _Banner()
     app = SimpleNamespace(
         base_dir=tmp_path,
-        worktree_health_issues=[],
-        worktree_health_last_scan_ts=0,
-        worktree_health_dismissed=False,
         logs=[],
         notified=[],
         pushed=[],
-        _banner=banner,
         _confirm_screen_cls=_confirm_cls_factory(),
         _result_screen_cls=_result_cls_factory(),
     )
 
     def _log(msg: str, level: str = "info") -> None:
         app.logs.append((level, msg))
-
-    def _query_one(selector: str, _typ):
-        if selector == "#worktree_health_banner":
-            return banner
-        raise LookupError(selector)
 
     def _push_screen(screen, cb=None):
         app.pushed.append((screen, cb))
@@ -76,7 +52,6 @@ def _make_app(tmp_path: Path) -> SimpleNamespace:
         app.notified.append((severity, text))
 
     app._log = _log
-    app.query_one = _query_one
     app.push_screen = _push_screen
     app.notify = _notify
     return app
@@ -98,7 +73,7 @@ def test_clean_workspace_shows_result_modal(tmp_path: Path, monkeypatch: pytest.
 
     worktree_health.action_fix_worktrees(app)
 
-    assert any(lvl == "info" and "clean" in msg for lvl, msg in app.logs)
+    assert any(lvl == "info" and "nothing to auto-fix" in msg for lvl, msg in app.logs)
     result_screens = [s for s, _ in app.pushed if isinstance(s, _RecordedScreen) and s.kind == "result"]
     assert len(result_screens) == 1
     assert "nothing to do" in result_screens[0].kwargs["title"]
@@ -156,9 +131,6 @@ def test_confirm_accept_runs_repair_and_pushes_result(
     monkeypatch.setattr(
         worktree_health, "repair_issue", lambda _i: (True, "repaired")
     )
-    monkeypatch.setattr(
-        worktree_health, "cache_save_worktree_health", lambda *_a, **_k: None
-    )
 
     worktree_health.action_fix_worktrees(app)
     _, cb = app.pushed[0]
@@ -183,9 +155,6 @@ def test_repair_failure_marks_result_as_warning(
     monkeypatch.setattr(worktree_health, "audit_workspace", lambda _bd: next(audits))
     outcomes = iter([(True, "ok"), (False, "git missing")])
     monkeypatch.setattr(worktree_health, "repair_issue", lambda _i: next(outcomes))
-    monkeypatch.setattr(
-        worktree_health, "cache_save_worktree_health", lambda *_a, **_k: None
-    )
 
     worktree_health.action_fix_worktrees(app)
     _, cb = app.pushed[0]
@@ -197,3 +166,17 @@ def test_repair_failure_marks_result_as_warning(
     assert result.kwargs["level"] == "warn"
     assert "git missing" in result.kwargs["details"]
     assert app.notified[-1][0] == "warning"
+
+
+def test_manual_issues_are_left_to_b_health(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _make_app(tmp_path)
+    manual = replace(_issue("/p/a", kind="unmanaged_worktree"), fixable=False)
+    monkeypatch.setattr(worktree_health, "audit_workspace", lambda _bd: [manual])
+
+    worktree_health.action_fix_worktrees(app)
+
+    (screen, _cb), = app.pushed
+    assert screen.kind == "result"
+    assert "b health" in screen.kwargs["summary"]

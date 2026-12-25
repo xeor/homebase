@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import shutil
+import shlex
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,9 +19,19 @@ def _project_repo(path: Path) -> Path:
 
 ISSUE_STALE_GITDIR = "stale_gitdir"
 ISSUE_ORPHAN_ADMIN = "orphan_admin"
+ISSUE_UNMANAGED = "unmanaged_worktree"
 ISSUE_MISSING_PARENT = "missing_parent"
 ISSUE_RELOCATED_PARENT = "relocated_parent"
 ISSUE_MISSING_GITDIR_FILE = "missing_gitdir_file"
+
+ISSUE_HINTS = {
+    ISSUE_STALE_GITDIR: "git admin entry points at an old path",
+    ISSUE_ORPHAN_ADMIN: "leftover git entry for a deleted worktree",
+    ISSUE_UNMANAGED: "live git worktree not managed by homebase",
+    ISSUE_MISSING_PARENT: "parent project is gone",
+    ISSUE_RELOCATED_PARENT: "parent project moved",
+    ISSUE_MISSING_GITDIR_FILE: "worktree .git pointer missing",
+}
 
 
 @dataclass(frozen=True)
@@ -32,6 +42,8 @@ class WorktreeIssue:
     fix_summary: str
     parent_path: Path | None = None
     admin_entry: Path | None = None
+    # False: repair_issue refuses, fix_summary says what to do by hand.
+    fixable: bool = True
 
 
 def audit_workspace(base_dir: Path) -> list[WorktreeIssue]:
@@ -113,11 +125,17 @@ def list_audit_units(base_dir: Path) -> list[Path]:
     return units
 
 
+def project_dirs(base_dir: Path) -> list[Path]:
+    return [
+        entry
+        for entry in sorted(base_dir.iterdir(), key=lambda p: p.name)
+        if entry.is_dir() and not entry.name.startswith((".", "_"))
+    ]
+
+
 def _collect_worktree_rows(base_dir: Path) -> list[tuple[Path, dict[str, str]]]:
     out: list[tuple[Path, dict[str, str]]] = []
-    for entry in sorted(base_dir.iterdir(), key=lambda p: p.name):
-        if not entry.is_dir() or entry.name.startswith(".") or entry.name in {"_archive", "_tags"}:
-            continue
+    for entry in project_dirs(base_dir):
         block = load_base_worktree(entry)
         if block is not None:
             out.append((entry, block))
@@ -126,9 +144,7 @@ def _collect_worktree_rows(base_dir: Path) -> list[tuple[Path, dict[str, str]]]:
 
 def _collect_potential_parents(base_dir: Path) -> list[Path]:
     out: list[Path] = []
-    for entry in sorted(base_dir.iterdir(), key=lambda p: p.name):
-        if not entry.is_dir() or entry.name.startswith(".") or entry.name in {"_archive", "_tags"}:
-            continue
+    for entry in project_dirs(base_dir):
         if (_project_repo(entry) / ".git").is_dir():
             out.append(entry)
     return out
@@ -166,7 +182,11 @@ def _audit_worktree_row(
                 path=worktree,
                 kind=ISSUE_MISSING_PARENT,
                 detail=f"parent project {parent_name!r} is gone",
-                fix_summary="deworktree manually or drop worktree: block",
+                fix_summary=(
+                    f"restore {parent_name!r}, or remove the `worktree:` block "
+                    f"from {worktree / '.base.yaml'}"
+                ),
+                fixable=False,
             )
         )
         return issues
@@ -174,12 +194,8 @@ def _audit_worktree_row(
     parent_path = inferred_parent
     if not pointer_file.exists():
         issues.append(
-            WorktreeIssue(
-                path=worktree,
-                kind=ISSUE_MISSING_GITDIR_FILE,
-                detail=f"{pointer_file} does not exist",
-                fix_summary="rebuild pointer via git worktree repair on parent",
-                parent_path=parent_path,
+            _missing_pointer_issue(
+                worktree, pointer_file, parent_path, block.get("branch", "")
             )
         )
         return issues
@@ -193,7 +209,7 @@ def _audit_worktree_row(
     expected_admin = parent_path / ".git" / "worktrees" / gitdir_id if gitdir_id else None
     points_at = None
     if text.startswith("gitdir:"):
-        points_at = Path(text.split(":", 1)[1].strip())
+        points_at = pointer_file.parent / text.split(":", 1)[1].strip()
     if (
         expected_admin is not None
         and (points_at is None or points_at.resolve(strict=False) != expected_admin.resolve(strict=False))
@@ -215,11 +231,77 @@ def _audit_worktree_row(
                 path=worktree,
                 kind=ISSUE_MISSING_GITDIR_FILE,
                 detail=f"parent admin entry {expected_admin} missing",
-                fix_summary="recreate admin entry via git worktree repair",
+                fix_summary=(
+                    "git cannot rebuild this: save any changes from "
+                    f"{pointer_file.parent}, then `b rm {shlex.quote(str(worktree))}`"
+                ),
                 parent_path=parent_path,
+                fixable=False,
             )
         )
     return issues
+
+
+def _admin_target(entry: Path) -> Path | None:
+    """The worktree `.git` file an admin entry points at (git may store it
+    relative to the entry)."""
+    try:
+        text = (entry / "gitdir").read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    return entry / text if text else None
+
+
+def _admin_points_at(parent_repo: Path, pointer_file: Path) -> bool:
+    admin_root = parent_repo / ".git" / "worktrees"
+    if not admin_root.is_dir():
+        return False
+    wanted = pointer_file.resolve(strict=False)
+    targets = (_admin_target(entry) for entry in admin_root.iterdir())
+    return any(t is not None and t.resolve(strict=False) == wanted for t in targets)
+
+
+def _missing_pointer_issue(
+    worktree: Path, pointer_file: Path, parent_repo: Path, branch: str
+) -> WorktreeIssue:
+    checkout = pointer_file.parent
+    remove = f"`b rm {shlex.quote(str(worktree))}`"
+    fixable = False
+    if checkout != worktree and (worktree / ".git").is_file():
+        detail = f"{pointer_file} does not exist, but the checkout is in {worktree}"
+        fix = f"set `repo_dir: .` in {worktree / '.base.yaml'}"
+    elif not checkout.is_dir():
+        detail = f"the checkout {checkout} is gone"
+        fix = (
+            f"remove the project: {remove}, or check it out again: "
+            f"`git -C {shlex.quote(str(parent_repo))} worktree add -f "
+            f"{shlex.quote(str(checkout))} {shlex.quote(branch)}`"
+        )
+    elif _admin_points_at(parent_repo, pointer_file):
+        detail = f"{pointer_file} does not exist"
+        fix = "rebuild pointer via git worktree repair on parent"
+        fixable = True
+    else:
+        detail = f"{pointer_file} does not exist and {parent_repo} has no entry for it"
+        fix = f"git cannot rebuild this: save any changes from {checkout}, then {remove}"
+    return WorktreeIssue(
+        path=worktree,
+        kind=ISSUE_MISSING_GITDIR_FILE,
+        detail=detail,
+        fix_summary=fix,
+        parent_path=parent_repo,
+        fixable=fixable,
+    )
+
+
+def _managed_dir(base_dir: Path, target: Path) -> bool:
+    """Whether the checkout holding ``target`` belongs to a homebase project:
+    `<project>/.git` (repo_dir `.`) or `<project>/<repo_dir>/.git`."""
+    return any(
+        candidate.resolve(strict=False) != base_dir.resolve(strict=False)
+        and (candidate / ".base.yaml").is_file()
+        for candidate in (target.parent, target.parent.parent)
+    )
 
 
 def _audit_parent_admin(
@@ -231,45 +313,39 @@ def _audit_parent_admin(
     admin_root = _project_repo(parent) / ".git" / "worktrees"
     if not admin_root.is_dir():
         return issues
-    known = {block.get("gitdir_id", ""): row for row, block in worktree_rows}
+    # Ids are only unique within one parent (usually just "repo").
+    known = {
+        block.get("gitdir_id", ""): row
+        for row, block in worktree_rows
+        if block.get("of") == parent.name
+    }
     for entry in sorted(admin_root.iterdir(), key=lambda p: p.name):
-        if not entry.is_dir():
+        if not (entry / "gitdir").is_file():
             continue
-        gitdir_file = entry / "gitdir"
-        if not gitdir_file.is_file():
-            continue
-        try:
-            target = gitdir_file.read_text(encoding="utf-8", errors="replace").strip()
-        except OSError:
-            target = ""
-        target_path = Path(target) if target else None
-        target_exists = target_path is not None and target_path.exists()
-        # The admin entry's gitdir file points at a worktree's
-        # repo/.git file. Walk two levels up to find the worktree
-        # directory and verify it carries .base.yaml — a bare repo
-        # at the same path would otherwise slip the audit.
-        worktree_dir = target_path.parent.parent if target_path is not None else None
-        has_base_yaml = (
-            worktree_dir is not None
-            and (worktree_dir / ".base.yaml").is_file()
-        )
+        target_path = _admin_target(entry)
         worktree_row = known.get(entry.name)
-        if target_exists and has_base_yaml:
-            continue
-        if target_exists and not has_base_yaml:
-            issues.append(
-                WorktreeIssue(
-                    path=worktree_dir if worktree_dir is not None else entry,
-                    kind=ISSUE_ORPHAN_ADMIN,
-                    detail=(
-                        f"admin entry {entry} points at {target_path} but no "
-                        ".base.yaml — not a managed homebase worktree"
-                    ),
-                    fix_summary="drop the admin entry (git prune leaves it because target still exists)",
-                    parent_path=_project_repo(parent),
-                    admin_entry=entry,
+        if target_path is not None and target_path.exists():
+            if not _managed_dir(base_dir, target_path):
+                checkout = target_path.parent
+                issues.append(
+                    WorktreeIssue(
+                        path=checkout,
+                        kind=ISSUE_UNMANAGED,
+                        detail=f"in use by git, but {checkout} is not a homebase project",
+                        fix_summary="nothing is broken, fine to keep",
+                        parent_path=_project_repo(parent),
+                        admin_entry=entry,
+                        fixable=False,
+                    )
                 )
-            )
+            continue
+        if (
+            worktree_row is not None
+            and target_path is not None
+            and target_path.resolve(strict=False)
+            == (_project_repo(worktree_row) / ".git").resolve(strict=False)
+        ):
+            # Right entry, missing file: the row's own audit reports it.
             continue
         if worktree_row is not None:
             issues.append(
@@ -298,6 +374,8 @@ def _audit_parent_admin(
 
 
 def repair_issue(issue: WorktreeIssue) -> tuple[bool, str]:
+    if not issue.fixable:
+        return False, f"needs a manual fix: {issue.fix_summary}"
     if issue.kind in {ISSUE_STALE_GITDIR, ISSUE_MISSING_GITDIR_FILE, ISSUE_RELOCATED_PARENT}:
         return _repair_via_repair(issue)
     if issue.kind == ISSUE_ORPHAN_ADMIN:
@@ -311,9 +389,14 @@ def _repair_via_repair(issue: WorktreeIssue) -> tuple[bool, str]:
         return False, "missing parent_path"
     if not parent_repo.is_dir():
         return False, f"parent_path not a directory: {parent_repo}"
+    cmd = ["git", "-C", str(parent_repo), "worktree", "repair"]
+    # Given a path without a .git file git restores the file but still exits 1;
+    # without a path it repairs every registered worktree and exits 0.
+    if issue.kind != ISSUE_MISSING_GITDIR_FILE:
+        cmd.append(str(_project_repo(issue.path)))
     try:
         proc = subprocess.run(
-            ["git", "-C", str(parent_repo), "worktree", "repair", str(_project_repo(issue.path))],
+            cmd,
             capture_output=True,
             text=True,
             check=False,
@@ -358,31 +441,9 @@ def _repair_via_prune(issue: WorktreeIssue) -> tuple[bool, str]:
     if proc.returncode != 0:
         return False, (proc.stderr or proc.stdout or "").strip()
 
-    # `git worktree prune` only deletes admin entries whose target path
-    # no longer exists. If the orphan admin still points at a live
-    # directory (case A: target exists but isn't a homebase worktree),
-    # prune silently leaves it in place. Verify and fall back to a
-    # direct removal of the admin entry so we don't lie about success.
-    if admin_entry is None:
-        return True, "git worktree prune applied"
-    if not admin_entry.exists():
-        return True, "git worktree prune applied"
-    try:
-        shutil.rmtree(admin_entry)
-    except OSError as exc:
-        return (
-            False,
-            (
-                f"git worktree prune left admin entry {admin_entry} in place "
-                f"(target path likely still exists); direct removal failed: {exc}"
-            ),
-        )
-    if admin_entry.exists():
-        return (
-            False,
-            f"admin entry {admin_entry} still present after prune and direct removal",
-        )
-    return True, f"removed orphan admin entry {admin_entry}"
+    if admin_entry is not None and admin_entry.exists():
+        return False, f"git worktree prune kept {admin_entry} (locked?)"
+    return True, "git worktree prune applied"
 
 
 __all__ = [
@@ -391,10 +452,13 @@ __all__ = [
     "audit_unit",
     "audit_unit_signature",
     "list_audit_units",
+    "project_dirs",
     "repair_issue",
     "find_worktree_children",
+    "ISSUE_HINTS",
     "ISSUE_STALE_GITDIR",
     "ISSUE_ORPHAN_ADMIN",
+    "ISSUE_UNMANAGED",
     "ISSUE_MISSING_PARENT",
     "ISSUE_RELOCATED_PARENT",
     "ISSUE_MISSING_GITDIR_FILE",

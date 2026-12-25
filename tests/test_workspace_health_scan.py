@@ -63,3 +63,32 @@ def test_scan_stops_at_budget_and_resumes(tmp_path: Path) -> None:
     _issues, rest, visited2, _ts = health_scan.scan_worktree_health(tmp_path, remaining, budget_s=None)
     assert rest == []
     assert visited2 == len(remaining)
+
+
+def _issue_dict(kind: str, path: str, parent: str = "") -> dict[str, object]:
+    return {"kind": kind, "path": path, "detail": "", "fix_summary": "", "parent_path": parent}
+
+
+def test_issue_brief_names_parent_reason_and_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", "/home/u")
+    brief = health_scan.issue_brief(
+        _issue_dict("orphan_admin", "/home/u/tmp/wt", "/home/u/base/app/repo")
+    )
+    assert brief == "~/base/app/repo: leftover git entry for a deleted worktree -> ~/tmp/wt"
+
+
+def test_issue_brief_unknown_kind_and_no_parent() -> None:
+    assert health_scan.issue_brief(_issue_dict("weird", "/x")) == "weird -> /x"
+
+
+def test_issues_headline_limits_briefs() -> None:
+    issues = [
+        _issue_dict("orphan_admin", "/a"),
+        _issue_dict("orphan_admin", "/b"),
+        _issue_dict("stale_gitdir", "/c"),
+    ]
+    headline = health_scan.issues_headline(issues, limit=1)
+    assert headline.startswith("3 issue(s) (orphan_admin:2, stale_gitdir:1): ")
+    assert "-> /a" in headline
+    assert "-> /b" not in headline
+    assert headline.endswith("; +2 more")

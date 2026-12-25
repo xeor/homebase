@@ -19,6 +19,8 @@ _TOP_LEVEL_COMMANDS = [
     "open",
     "rm",
     "fix",
+    "fix-worktrees",
+    "health",
     "archive",
     "tmux",
     "herdr",
@@ -249,6 +251,8 @@ _FIX_FLAGS = [
 _SIMPLE_SUB_CANDIDATES = {
     "ls": _LS_FLAGS,
     "json": ["--archived", "--archived-only"],
+    "fix-worktrees": ["--apply"],
+    "health": ["--json"],
     "setup": ["--yes", "--no-tmux-binding"],
     "cache": ["warm"],
     "tags": ["sync-_tags", "ls", "--debug"],

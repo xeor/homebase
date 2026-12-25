@@ -118,7 +118,6 @@ from ..core.constants import (
     UI_TICK_RECONCILE_USAGE_FLUSH_S,
     UI_TICK_STATE_FLUSH_S,
     UI_TICK_TMUX_CONTEXT_S,
-    UI_TICK_WORKTREE_HEALTH_S,
     WIDGET_PROJECTS,
 )
 from ..core.models import (
@@ -351,17 +350,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
     #toolbar { height: 5; border: round $accent; padding: 0 1; }
     #global_meta_left { content-align: left top; width: 4fr; }
     #global_meta_right { content-align: left top; width: 2fr; }
-    #worktree_health_banner {
-        height: 0;
-        padding: 0 1;
-        background: $warning-darken-2;
-        color: $text;
-        display: none;
-    }
-    #worktree_health_banner.visible {
-        display: block;
-        height: 1;
-    }
     #cache_concurrency_banner {
         height: 0;
         padding: 0 1;
@@ -621,12 +609,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self.metadata_health_refresh_running = False
         self.metadata_health_refresh_last_ts = 0.0
         self.metadata_health_refresh_next_due_at = 0.0
-        self.worktree_health_issues: list[dict[str, object]] = []
-        self.worktree_health_last_scan_ts = 0
-        self.worktree_health_refresh_running = False
-        self.worktree_health_refresh_last_ts = 0.0
-        self.worktree_health_dismissed = False
-        self.worktree_health_scan_cursor: list[str] = []
         self.cache_concurrency_drift_seen = 0
         self.cache_concurrency_last_event: object | None = None
         self.cache_concurrency_dismissed = False
@@ -831,7 +813,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         with Horizontal(id="toolbar"):
             yield Static("", id="global_meta_left")
             yield Static("", id="global_meta_right")
-        yield Static("", id="worktree_health_banner")
         yield Static("", id="cache_concurrency_banner")
         with Horizontal(id="main"):
             yield SafeDataTable(id="projects", cursor_type="row")
@@ -943,9 +924,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self.set_interval(UI_TICK_GIT_REFRESH_S, self._maybe_refresh_visible_git)
         self.set_interval(UI_TICK_MICRO_RECONCILE_S, self._maybe_run_micro_reconcile)
         self.set_interval(UI_TICK_HOOK_REFRESH_S, self._maybe_run_hook_refresh)
-        self.set_interval(
-            UI_TICK_WORKTREE_HEALTH_S, self._maybe_refresh_worktree_health
-        )
         register_current_tmux_context(
             self.base_dir,
             open_profile=str(self.open_mode.get("profile", "")),
@@ -960,7 +938,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             ),
         )
         startup_trace.mark("tmux/herdr context registered")
-        self._trace_after_refresh("worktree health", self._initial_worktree_health_scan)
         if sys.platform == "darwin":
             self.set_interval(UI_TICK_FOCUS_WARM_S, self._maybe_warm_focus_backend)
             self._trace_after_refresh("focus warm-up", self._maybe_warm_focus_backend)
@@ -1183,7 +1160,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self,
     ) -> tuple[dict[str, list[tuple[str, str]]], set[str]]:
         grouped: dict[str, list[tuple[str, str]]] = {
-            textual_ui_action_catalog.CATEGORY_NOTIFICATIONS: [],
             textual_ui_action_catalog.CATEGORY_TARGET: [],
             textual_ui_action_catalog.CATEGORY_GLOBAL: [],
         }
@@ -1196,10 +1172,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             for action in self.ctx.actions.values()
             if action.source != "builtin" and action.kind == "filepicker"
         }
-        for nid, nlabel in textual_ui_action_catalog.notification_actions(self):
-            grouped[textual_ui_action_catalog.CATEGORY_NOTIFICATIONS].append(
-                (nid, nlabel)
-            )
         for action_id, label in self._valid_action_items():
             cat = textual_ui_action_catalog.scope_for_action(self, action_id)
             grouped[cat].append((action_id, label))
@@ -1225,12 +1197,10 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             return tuple(out)
 
         scope_prefix_by_cat = {
-            textual_ui_action_catalog.CATEGORY_NOTIFICATIONS: "[#FFD166]Action > Notifications[/]",
             textual_ui_action_catalog.CATEGORY_TARGET: "[#7DFF9B]Action > Target[/]",
             textual_ui_action_catalog.CATEGORY_GLOBAL: "[#ffb347]Action > Global[/]",
         }
         for scope in (
-            textual_ui_action_catalog.CATEGORY_NOTIFICATIONS,
             textual_ui_action_catalog.CATEGORY_TARGET,
             textual_ui_action_catalog.CATEGORY_GLOBAL,
         ):
@@ -1976,19 +1946,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             self,
             base_meta_health=base_meta_health,
         )
-
-    def _maybe_refresh_worktree_health(self) -> None:
-        textual_ui_worktree_health.maybe_refresh_worktree_health(
-            self,
-            interval_s=UI_TICK_WORKTREE_HEALTH_S,
-        )
-
-    def _initial_worktree_health_scan(self) -> None:
-        textual_ui_worktree_health.load_initial_health(self)
-        self._maybe_refresh_worktree_health()
-
-    def action_dismiss_worktree_health(self) -> None:
-        textual_ui_worktree_health.dismiss_worktree_health(self)
 
     def _check_cache_concurrency(self) -> None:
         textual_ui_cache_concurrency.check_cache_concurrency(self)
@@ -2811,12 +2768,9 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             out: list[tuple[str, str, list[tuple[str, str]]]] = []
             for key, label in textual_ui_action_catalog.CATEGORY_ORDER:
                 items = catalog.get(key, [])
-                # Notifications and Buttons are removed entirely when empty.
+                # Buttons is removed entirely when empty.
                 # Favorites stays in the tab strip but is disabled when empty.
-                if key in {
-                    textual_ui_action_catalog.CATEGORY_NOTIFICATIONS,
-                    textual_ui_action_catalog.CATEGORY_BUTTONS,
-                } and not items:
+                if key == textual_ui_action_catalog.CATEGORY_BUTTONS and not items:
                     continue
                 if (
                     key == textual_ui_action_catalog.CATEGORY_TARGET
@@ -2841,9 +2795,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         tabs = build_tabs()
 
         default_tab: str | None = None
-        if catalog.get(textual_ui_action_catalog.CATEGORY_NOTIFICATIONS):
-            default_tab = textual_ui_action_catalog.CATEGORY_NOTIFICATIONS
-        elif catalog.get(textual_ui_action_catalog.CATEGORY_BUTTONS):
+        if catalog.get(textual_ui_action_catalog.CATEGORY_BUTTONS):
             default_tab = textual_ui_action_catalog.CATEGORY_BUTTONS
         elif catalog.get(textual_ui_action_catalog.CATEGORY_FAVORITES):
             default_tab = textual_ui_action_catalog.CATEGORY_FAVORITES

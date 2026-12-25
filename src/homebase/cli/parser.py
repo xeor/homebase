@@ -397,6 +397,14 @@ def build_cli_parser() -> argparse.ArgumentParser:
         help="mutate state to repair detected issues (default: dry-run)",
     )
 
+    p_health = sub.add_parser(
+        "health",
+        help="check worktrees and .base.yaml of every active project (exit 1 on problems)",
+    )
+    p_health.add_argument(
+        "--json", dest="json_output", action="store_true", help="emit machine-readable report"
+    )
+
     p_rm = sub.add_parser("rm", help="delete a directory recursively")
     p_rm.add_argument("path", nargs="?", default=".", help="target path (default: cwd)")
     p_rm.add_argument("--force-outside-base", action="store_true", help="allow deleting outside base root")

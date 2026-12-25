@@ -9,10 +9,12 @@ import yaml
 from homebase.cli.parser import build_cli_parser
 from homebase.commands.fix_worktrees import cmd_fix_worktrees
 from homebase.workspace.health import (
+    ISSUE_MISSING_GITDIR_FILE,
     ISSUE_MISSING_PARENT,
     ISSUE_ORPHAN_ADMIN,
     ISSUE_RELOCATED_PARENT,
     ISSUE_STALE_GITDIR,
+    ISSUE_UNMANAGED,
     audit_workspace,
     repair_issue,
 )
@@ -141,20 +143,6 @@ def test_cmd_fix_worktrees_clean_returns_zero(tmp_path: Path) -> None:
     assert cmd_fix_worktrees(tmp_path, apply=False) == 0
 
 
-def test_audit_flags_worktree_dir_missing_base_yaml(tmp_path: Path) -> None:
-    _init_project_repo(tmp_path, "foo")
-    assert _run_new(tmp_path, tmp_path, ["featx", "--as", "worktree", "--from", "foo"]) == 0
-    # Remove the worktree's .base.yaml so the admin entry still points
-    # at a real directory, but homebase no longer treats it as a managed
-    # worktree row.
-    wt_meta = tmp_path / "foo-featx" / ".base.yaml"
-    wt_meta.unlink()
-
-    issues = audit_workspace(tmp_path)
-    kinds = {i.kind for i in issues}
-    assert ISSUE_ORPHAN_ADMIN in kinds
-
-
 def test_repair_orphan_admin_target_missing(tmp_path: Path) -> None:
     """`git worktree prune` clears entries whose target is gone (case B)."""
     _init_project_repo(tmp_path, "foo")
@@ -169,39 +157,103 @@ def test_repair_orphan_admin_target_missing(tmp_path: Path) -> None:
     assert follow_up == []
 
 
-def test_repair_orphan_admin_target_alive_drops_admin_entry(tmp_path: Path) -> None:
-    """Case A: target still exists but isn't a homebase worktree, so
-    `git worktree prune` is a no-op. Repair must fall back to direct
-    removal of the admin entry — otherwise it lies "ok" while the
-    issue keeps reappearing on the next audit.
-    """
-    _init_project_repo(tmp_path, "foo")
-    assert _run_new(tmp_path, tmp_path, ["featx", "--as", "worktree", "--from", "foo"]) == 0
-    (tmp_path / "foo-featx" / ".base.yaml").unlink()
+def _featx(base: Path) -> Path:
+    _init_project_repo(base, "foo")
+    assert _run_new(base, base, ["featx", "--as", "worktree", "--from", "foo"]) == 0
+    return base / "foo-featx"
 
-    orphans = [i for i in audit_workspace(tmp_path) if i.kind == ISSUE_ORPHAN_ADMIN]
-    assert orphans
-    issue = orphans[0]
-    assert issue.admin_entry is not None
-    assert issue.admin_entry.exists()
 
+def _git_works(repo: Path) -> bool:
+    return subprocess.run(["git", "status"], cwd=repo, capture_output=True).returncode == 0
+
+
+def test_live_unmanaged_worktree_is_never_repaired(tmp_path: Path) -> None:
+    """Dropping the admin entry would break git in a checkout that is in use."""
+    wt = _featx(tmp_path)
+    (wt / ".base.yaml").unlink()
+
+    (issue,) = audit_workspace(tmp_path)
+    assert (issue.kind, issue.path, issue.fixable) == (ISSUE_UNMANAGED, wt / "repo", False)
     ok, detail = repair_issue(issue)
-    assert ok, f"repair should succeed, got: {detail}"
-    assert not issue.admin_entry.exists(), "admin entry must be removed"
-    follow_up = [i for i in audit_workspace(tmp_path) if i.kind == ISSUE_ORPHAN_ADMIN]
-    assert follow_up == [], "issue must not reappear on next audit"
+    assert not ok
+    assert "fine to keep" in detail
+    assert cmd_fix_worktrees(tmp_path, apply=True) == 0
+    assert _git_works(wt / "repo")
 
 
-def test_repair_orphan_admin_does_not_touch_worktree_directory(tmp_path: Path) -> None:
-    """When dropping a case-A admin entry, the worktree dir on disk
-    must be left alone — the user may want to keep it as a plain
-    folder."""
-    _init_project_repo(tmp_path, "foo")
-    assert _run_new(tmp_path, tmp_path, ["featx", "--as", "worktree", "--from", "foo"]) == 0
-    wt_dir = tmp_path / "foo-featx"
-    (wt_dir / ".base.yaml").unlink()
-    (wt_dir / "keep.txt").write_text("important\n", encoding="utf-8")
+def test_worktree_checked_out_in_project_root_is_managed(tmp_path: Path) -> None:
+    project = _init_project_repo(tmp_path, "foo")
+    wt = tmp_path / "foo-root"
+    subprocess.run(
+        ["git", "worktree", "add", "-q", "-b", "root", str(wt)], cwd=project / "repo", check=True
+    )
+    meta = "worktree:\n  of: foo\n  branch: root\n  gitdir_id: foo-root\n"
+    (wt / ".base.yaml").write_text(f"repo_dir: .\n{meta}", encoding="utf-8")
+    assert audit_workspace(tmp_path) == []
 
-    orphans = [i for i in audit_workspace(tmp_path) if i.kind == ISSUE_ORPHAN_ADMIN]
-    repair_issue(orphans[0])
-    assert (wt_dir / "keep.txt").read_text() == "important\n"
+    # Without repo_dir only that is wrong, not the git entry as well.
+    (wt / ".base.yaml").write_text(meta, encoding="utf-8")
+    (issue,) = audit_workspace(tmp_path)
+    assert (issue.kind, issue.fixable) == (ISSUE_MISSING_GITDIR_FILE, False)
+    assert "repo_dir: ." in issue.fix_summary
+
+
+def test_missing_pointer_is_rebuilt(tmp_path: Path) -> None:
+    wt = _featx(tmp_path)
+    (wt / "repo" / ".git").unlink()
+
+    (issue,) = audit_workspace(tmp_path)
+    assert (issue.kind, issue.fixable) == (ISSUE_MISSING_GITDIR_FILE, True)
+    assert repair_issue(issue) == (True, "git worktree repair applied")
+    assert _git_works(wt / "repo")
+    assert audit_workspace(tmp_path) == []
+
+
+def test_missing_checkout_and_missing_admin_need_a_manual_fix(tmp_path: Path) -> None:
+    wt = _featx(tmp_path)
+    shutil.rmtree(tmp_path / "foo" / "repo" / ".git" / "worktrees")
+    (issue,) = audit_workspace(tmp_path)
+    assert (issue.kind, issue.fixable) == (ISSUE_MISSING_GITDIR_FILE, False)
+
+    shutil.rmtree(wt / "repo")
+    (issue,) = audit_workspace(tmp_path)
+    assert (issue.kind, issue.fixable) == (ISSUE_MISSING_GITDIR_FILE, False)
+    assert "b rm" in issue.fix_summary
+    assert "worktree add" in issue.fix_summary
+    assert cmd_fix_worktrees(tmp_path, apply=True) == 1
+
+
+def test_leftover_entry_is_not_matched_to_another_parents_worktree(tmp_path: Path) -> None:
+    """Admin ids repeat across parents: every worktree here has the id `repo`."""
+    wt = _featx(tmp_path)
+    _init_project_repo(tmp_path, "bar")
+    assert _run_new(tmp_path, tmp_path, ["y", "--as", "worktree", "--from", "bar"]) == 0
+    shutil.rmtree(wt)
+
+    (issue,) = audit_workspace(tmp_path)
+    assert issue.kind == ISSUE_ORPHAN_ADMIN
+    assert cmd_fix_worktrees(tmp_path, apply=True) == 0
+    assert audit_workspace(tmp_path) == []
+
+
+def test_locked_leftover_entry_is_kept(tmp_path: Path) -> None:
+    wt = _featx(tmp_path)
+    subprocess.run(
+        ["git", "worktree", "lock", str(wt / "repo")], cwd=tmp_path / "foo" / "repo", check=True
+    )
+    shutil.rmtree(wt)
+    (issue,) = audit_workspace(tmp_path)
+    ok, detail = repair_issue(issue)
+    assert not ok
+    assert "locked" in detail
+    assert issue.admin_entry is not None and issue.admin_entry.exists()
+
+
+def test_deleted_checkout_is_reported_once_as_manual(tmp_path: Path) -> None:
+    wt = _featx(tmp_path)
+    shutil.rmtree(wt / "repo")
+    (issue,) = audit_workspace(tmp_path)
+    assert (issue.kind, issue.fixable) == (ISSUE_MISSING_GITDIR_FILE, False)
+    command = issue.fix_summary.split("`")[3]
+    subprocess.run(command, shell=True, check=True, capture_output=True)
+    assert audit_workspace(tmp_path) == []

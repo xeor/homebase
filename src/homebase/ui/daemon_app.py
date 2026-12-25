@@ -44,9 +44,9 @@ from ..commands.daemon import (
 )
 from ..core.constants import (
     CACHE_MAX_AGE_S,
+    DAEMON_HEALTH_S,
     DAEMON_SIGNATURE_CHECK_S,
     DAEMON_STARTUP_WARM_S,
-    UI_TICK_WORKTREE_HEALTH_S,
 )
 from ..core.proc_stats import (
     CpuSampler,
@@ -241,10 +241,11 @@ def _next_scan(cache: CacheFacts, now: float) -> str:
 
 def _health_text(status: DaemonStatus | None, now: float) -> str:
     if status is None or status.health_issues < 0:
-        return "not swept yet"
+        return "not checked yet"
+    hint = " - run `b health`" if status.health_issues else ""
     return (
-        f"{status.health_issues} issues, swept {_ago(status.health_ts, now)} "
-        f"({status.health_took_s:.1f}s), every {fmt_duration(UI_TICK_WORKTREE_HEALTH_S)}"
+        f"{status.health_summary}{hint} (checked {_ago(status.health_ts, now)}, "
+        f"every {fmt_duration(DAEMON_HEALTH_S)})"
     )
 
 
@@ -266,7 +267,7 @@ def cache_section(status: DaemonStatus | None, cache: CacheFacts, now: float) ->
         ("next full scan", _next_scan(cache, now)),
         ("last cache write", _ago(cache.last_write_ts, now)),
         ("rescan requested by", cache.pending_request or "nobody"),
-        ("worktree health", _health_text(status, now)),
+        ("health", _health_text(status, now)),
     ]
     return ("Project cache", rows)
 
@@ -315,7 +316,7 @@ class DaemonApp(App[None]):
         Binding("q", "quit", "Quit"),
         Binding("ctrl+c", "quit", "Quit", show=False),
         Binding("r", "rescan", "Rescan now"),
-        Binding("w", "health", "Worktree health now"),
+        Binding("w", "health", "Health check now"),
     ]
 
     def __init__(
@@ -435,7 +436,7 @@ class DaemonApp(App[None]):
             self.notify("only the main daemon's screen can do this", severity="warning")
             return
         self.st.health_due_at = 0.0
-        self.notify("worktree health sweep on the next tick")
+        self.notify("health check on the next tick")
 
     async def action_quit(self) -> None:
         self.stop_event.set()

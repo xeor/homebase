@@ -14,6 +14,7 @@ from ..cache.api import (
     cache_upsert_worktree_health_row,
 )
 from .health import (
+    ISSUE_HINTS,
     WorktreeIssue,
     audit_unit,
     audit_unit_signature,
@@ -29,6 +30,40 @@ def issue_to_dict(issue: WorktreeIssue) -> dict[str, object]:
         "fix_summary": issue.fix_summary,
         "parent_path": str(issue.parent_path) if issue.parent_path else "",
     }
+
+
+def _tilde(path_str: str) -> str:
+    home = str(Path.home())
+    if path_str == home or path_str.startswith(home + "/"):
+        return "~" + path_str[len(home):]
+    return path_str
+
+
+def issue_breakdown(issues: list[dict[str, object]]) -> str:
+    kinds: dict[str, int] = {}
+    for issue in issues:
+        key = str(issue.get("kind", "unknown"))
+        kinds[key] = kinds.get(key, 0) + 1
+    return ", ".join(f"{kind}:{count}" for kind, count in sorted(kinds.items()))
+
+
+def issue_brief(issue: dict[str, object]) -> str:
+    """One line: `<parent repo>: <what is wrong> -> <path>`."""
+    kind = str(issue.get("kind", "unknown"))
+    hint = ISSUE_HINTS.get(kind, kind)
+    path = _tilde(str(issue.get("path", "")) or "(no path)")
+    parent = str(issue.get("parent_path", "") or "")
+    prefix = f"{_tilde(parent)}: " if parent else ""
+    return f"{prefix}{hint} -> {path}"
+
+
+def issues_headline(issues: list[dict[str, object]], *, limit: int = 2) -> str:
+    """`N issue(s) (kind:n): <brief>; <brief>; +M more`."""
+    briefs = [issue_brief(issue) for issue in issues[:limit]]
+    rest = len(issues) - len(briefs)
+    if rest > 0:
+        briefs.append(f"+{rest} more")
+    return f"{len(issues)} issue(s) ({issue_breakdown(issues)}): " + "; ".join(briefs)
 
 
 def _refresh_unit(

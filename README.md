@@ -165,7 +165,7 @@ For screenshots, trying things out, demos. See [`docs/example.md`](docs/example.
 repair` is called on rename/archive so the parent's admin entry stays
 in sync. Filters `:repo=<name>` (umbrella) and `:worktree-of=<name>`
 (strict) narrow to a family. If pointers drift (manual moves, packed
-archives, relocated base), run `b fix-worktrees [--apply]`.
+archives, relocated base), run `b fix-worktrees [--apply]`; `b health` shows what is wrong.
 
 ```sh
 uv run b new featx --as worktree --from foo
@@ -178,6 +178,33 @@ The worktree shortcut for `b new <input>` only fires when `<input>` is
 a **bare token** (no `/`, no `\`). A trailing slash or any path-shaped
 input is the user's explicit "this is a folder" hint and always routes
 to a local move instead — see [`b new` input shapes](#b-new-input-shapes).
+
+## Health
+
+```sh
+b health          # worktrees + .base.yaml of every active project, with a fix per issue
+b health --json   # {ok, counts: {error, warning, note}, issues: [{kind, path, detail, fix, auto_fix, ...}]}
+```
+
+Read-only. Exit 0 = healthy, 1 = errors or warnings; notes (a live git worktree
+homebase does not manage) never fail. `b fix-worktrees --apply` repairs the issues
+marked `auto`. To drop an old broken worktree instead of repairing it:
+
+```sh
+b rm <base>/foo-old        # asks first; deletes uncommitted and untracked files too
+b fix-worktrees --apply    # clears git's leftover entry
+git -C <base>/foo/repo branch -d old   # optional: the branch and its commits are kept
+```
+
+A live worktree outside homebase (a note, typically left by an agent):
+
+```sh
+git -C <base>/foo/repo worktree remove <path>              # refuses if it has changes
+rm -rf <path> && git -C <base>/foo/repo worktree prune     # by hand; deletes changes too
+```
+
+`b daemon` runs the same check every `DAEMON_HEALTH_S`; the TUI does not
+show it.
 
 ## Shell integration (parent-shell cd handoff)
 
@@ -294,21 +321,21 @@ daemon, a nested `b`) inherits the trace, and other tools can append their own
 
 ## Cache owner and daemon
 
-One process per base owns background cache work (full rescans, reconcile, git status and
-worktree-health sweeps): `b daemon` while it runs, else the first TUI that takes
+One process per base owns background cache work (full rescans, reconcile and
+git status sweeps): `b daemon` while it runs, else the first TUI that takes
 `runtime/cache-owner.lock`. Every other `b` only reads the cache, writes rows for the
 user's own actions (create, rename, tag, ...), asks the owner for a rescan through
 `runtime/cache-refresh.request`, and reloads rows after each owner rescan. A TUI owner
 hands over to a daemon as soon as it sees the daemon's heartbeat.
 
 `b daemon` rescans when the last full scan is older than `CACHE_MAX_AGE_S`, when a
-top-level dir appears/disappears, or on request, and sweeps worktree health. One per base.
+top-level dir appears/disappears, or on request, and runs the `b health` check. One per base.
 In a terminal it shows a status screen with one panel per subject: Daemon (role, what it
 does now, uptime, version), Process (CPU, memory, threads), Project cache (rows, database
-size, last and next scan with how long the last one took, worktree health), Start-up speed
+size, last and next scan with how long the last one took, health), Start-up speed
 (how many files the daemon keeps warm, how large they are, when the last warm-up ran and
 how long it took, how many warm-ups found the files cold) and Open b windows, plus the log
-(`r` rescan now, `w` worktree health now, `q` quit). A second
+(`r` rescan now, `w` health check now, `q` quit). A second
 `b daemon` shows the running one read-only. `--plain` (or no terminal) logs to stdout
 instead; `b daemon --once` does one rescan and exits.
 

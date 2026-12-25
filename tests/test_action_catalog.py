@@ -41,8 +41,6 @@ def _row(path: Path, **kwargs) -> ProjectRow:
 def _make_app(
     *,
     rows: list[ProjectRow] | None = None,
-    worktree_issues: list[dict] | None = None,
-    worktree_dismissed: bool = False,
     button_actions: list[tuple[str, str]] | None = None,
     valid_items: list[tuple[str, str]] | None = None,
     view_mode: str = "active",
@@ -52,8 +50,6 @@ def _make_app(
     return SimpleNamespace(
         ctx=SimpleNamespace(actions={}),
         view_mode=view_mode,
-        worktree_health_issues=worktree_issues or [],
-        worktree_health_dismissed=worktree_dismissed,
         actions={},
         custom_hotkeys=list(favorites or []),
         _visible_button_actions=lambda: button_actions or [],
@@ -62,36 +58,6 @@ def _make_app(
         _favorite_target_label=lambda target: target,
         _esc=lambda text: str(text),
     )
-
-
-def test_notification_actions_empty_when_no_issues() -> None:
-    app = _make_app()
-    assert catalog.notification_actions(app) == []
-
-
-def test_notification_actions_surfaces_fix_worktrees_when_unhealthy() -> None:
-    app = _make_app(
-        worktree_issues=[
-            {"kind": "orphan_admin", "path": "/a", "detail": "..."},
-            {"kind": "orphan_admin", "path": "/b", "detail": "..."},
-            {"kind": "stale_gitdir", "path": "/c", "detail": "..."},
-        ],
-    )
-    out = catalog.notification_actions(app)
-    assert len(out) == 1
-    action_id, label = out[0]
-    assert action_id == "fix_worktrees"
-    assert "3 issue" in label
-    assert "orphan_admin:2" in label
-    assert "stale_gitdir:1" in label
-
-
-def test_notification_actions_silent_when_dismissed() -> None:
-    app = _make_app(
-        worktree_issues=[{"kind": "orphan_admin", "path": "/a", "detail": ""}],
-        worktree_dismissed=True,
-    )
-    assert catalog.notification_actions(app) == []
 
 
 def test_scope_for_action_classifies_builtins_by_meta_scope() -> None:
@@ -131,22 +97,7 @@ def test_build_picker_catalog_categorizes_known_actions() -> None:
     global_ids = {aid for aid, _ in cat[catalog.CATEGORY_GLOBAL]}
     assert {"archive", "delete"} <= target_ids
     assert {"refresh_cache", "full_reconcile"} <= global_ids
-    assert cat[catalog.CATEGORY_NOTIFICATIONS] == []
     assert cat[catalog.CATEGORY_BUTTONS] == []
-
-
-def test_build_picker_catalog_notifications_appear_first() -> None:
-    app = _make_app(
-        worktree_issues=[{"kind": "orphan_admin", "path": "/a", "detail": ""}],
-        valid_items=[("fix_worktrees", "[white]Fix worktree health[/]")],
-    )
-    cat = catalog.build_picker_catalog(app)
-    notif = cat[catalog.CATEGORY_NOTIFICATIONS]
-    assert len(notif) == 1
-    assert notif[0][0] == "fix_worktrees"
-    # Still also surfaced under Global since it's a workspace action.
-    global_ids = {aid for aid, _ in cat[catalog.CATEGORY_GLOBAL]}
-    assert "fix_worktrees" in global_ids
 
 
 def test_build_picker_catalog_excludes_palette_only_actions() -> None:

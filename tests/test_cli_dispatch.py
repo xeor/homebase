@@ -42,6 +42,7 @@ def _stub_dispatch_kwargs(**overrides: object) -> dict[str, object]:
         cmd_fix=lambda _a: 0,
         cmd_deworktree=lambda _bd, _path: 0,
         cmd_fix_worktrees=lambda _bd, _apply: 0,
+        cmd_health=lambda _bd, **_kw: 0,
         cmd_archive_ls=lambda _a, _b: 0,
         cmd_archive_undo=lambda _a, _b: 0,
         cmd_archive_restore_entry=lambda _a, _b: 0,
@@ -579,6 +580,27 @@ def test_dispatch_deworktree_and_fix_worktrees() -> None:
         ),
     )
     assert rc2 == 81
+
+
+@pytest.mark.parametrize(("args", "json_output"), [([], False), (["--json"], True)])
+def test_dispatch_health(args: list[str], json_output: bool) -> None:
+    seen: list[tuple[Path, bool]] = []
+
+    def health(base_dir: Path, *, json_output: bool) -> int:
+        seen.append((base_dir, json_output))
+        return 1
+
+    rc = cli_dispatch.dispatch_command(
+        cli_dispatch.build_cli_parser().parse_args(["health", *args]),
+        base_dir=Path("/base"),
+        bin_dir=Path("/bin"),
+        cwd=Path("/cwd"),
+        no_arg_flow=lambda _a, _b, _c: 0,
+        initial_filter_expr="",
+        **_stub_dispatch_kwargs(cmd_health=health),
+    )
+    assert rc == 1
+    assert seen == [(Path("/base"), json_output)]
 
 
 def test_dispatch_archive_subcommands_ls_undo_restore() -> None:

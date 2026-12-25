@@ -21,6 +21,7 @@ from ..commands.archive import (
 from ..commands.deworktree import cmd_deworktree
 from ..commands.example import cmd_example_generate
 from ..commands.fix_worktrees import cmd_fix_worktrees
+from ..commands.health import cmd_health
 from ..commands.help import (
     cmd_help as cmd_help_dispatch,
 )
@@ -592,6 +593,7 @@ def main(argv: list[str]) -> int:
             cmd_fix=cmd_fix,
             cmd_deworktree=cmd_deworktree,
             cmd_fix_worktrees=cmd_fix_worktrees,
+            cmd_health=cmd_health,
             cmd_archive_ls=cmd_archive_ls,
             cmd_archive_undo=cmd_archive_undo,
             cmd_archive_restore_entry=cmd_archive_restore_entry,
@@ -666,6 +668,8 @@ def main(argv: list[str]) -> int:
         "a",
         "rm",
         "fix",
+        "fix-worktrees",
+        "health",
     }:
         print("unknown command", file=sys.stderr)
     return rc

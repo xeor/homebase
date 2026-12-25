@@ -359,6 +359,9 @@ def _build_dispatch_table(
         "fix-worktrees": lambda: handlers["cmd_fix_worktrees"](
             base_dir, apply=bool(getattr(ns, "apply", False))
         ),
+        "health": lambda: handlers["cmd_health"](
+            base_dir, json_output=bool(getattr(ns, "json_output", False))
+        ),
         "fix": lambda: _dispatch_fix(ns, handlers["cmd_fix"]),
         "archive": lambda: _dispatch_archive(
             ns,
@@ -414,6 +417,7 @@ def dispatch_command(
     cmd_fix: Callable[..., int],
     cmd_deworktree: Callable[[Path, str], int],
     cmd_fix_worktrees: Callable[..., int],
+    cmd_health: Callable[..., int],
     cmd_archive_ls: Callable[[Path, str], int],
     cmd_archive_undo: Callable[[Path, str], int],
     cmd_archive_restore_entry: Callable[[Path, str], int],
@@ -453,6 +457,7 @@ def dispatch_command(
         "cmd_fix": cmd_fix,
         "cmd_deworktree": cmd_deworktree,
         "cmd_fix_worktrees": cmd_fix_worktrees,
+        "cmd_health": cmd_health,
         "cmd_archive_ls": cmd_archive_ls,
         "cmd_archive_undo": cmd_archive_undo,
         "cmd_archive_restore_entry": cmd_archive_restore_entry,

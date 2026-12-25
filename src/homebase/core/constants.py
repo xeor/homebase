@@ -390,7 +390,6 @@ BUILTIN_HOTKEYS: tuple[BuiltinHotkey, ...] = (
     BuiltinHotkey("alt+right", "table_scroll_right", "Scroll right", show=False, priority=True),
     BuiltinHotkey("ctrl+a", "pick_actions", "Actions"),
     BuiltinHotkey("ctrl+o", "toggle_select_mode", "Select mode"),
-    BuiltinHotkey("ctrl+x", "dismiss_worktree_health", "Dismiss banner", show=False),
     BuiltinHotkey(
         "ctrl+y", "dismiss_cache_concurrency", "Dismiss cache drift banner", show=False
     ),
@@ -614,12 +613,13 @@ CACHE_SCHEMA_VERSION = 6
 CACHE_MAX_AGE_S = 120
 CACHE_BG_REFRESH_S = 30
 # One process per base owns background cache work (full rescans, reconcile,
-# git and worktree-health sweeps): `b daemon` while it runs, else the first
+# git sweeps): `b daemon` while it runs, else the first
 # TUI that takes the owner lock. Other TUIs only read the cache and write rows
 # for the user's own actions.
 DAEMON_TICK_S = 2.0
 DAEMON_SIGNATURE_CHECK_S = 10.0
 DAEMON_STATUS_LOG_S = 300.0
+DAEMON_HEALTH_S = 60.0
 DAEMON_STALE_S = 15.0
 # How often the daemon re-reads the files a TUI start-up imports, so an
 # anti-virus scanner never has to rescan all of them in front of the user.
@@ -635,7 +635,6 @@ UI_TICK_PANE_PROBE_S = 0.5
 UI_TICK_GIT_REFRESH_S = 0.8
 UI_TICK_MICRO_RECONCILE_S = 0.25
 UI_TICK_HOOK_REFRESH_S = 2.0
-UI_TICK_WORKTREE_HEALTH_S = 60.0
 UI_TICK_TMUX_CONTEXT_S = 5.0
 # How often the TUI re-warms the macOS focus backend in the background
 # (keeps System Events running so the first `b open` is not cold).

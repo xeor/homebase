@@ -21,7 +21,7 @@ def _status(**overrides: object) -> DaemonStatus:
         pid=os.getpid(), version="1.2.3", started_ts=1000.0, heartbeat_ts=1100.0,
         last_refresh_ts=0, last_refresh_s=4.5, refreshes=2, state="idle",
         role="owner", last_reason="max age", active_rows=10, archived_rows=3,
-        health_issues=1, health_ts=1090.0, health_took_s=0.2,
+        health_issues=1, health_summary="1 error", health_ts=1090.0, health_took_s=0.2,
     )
     values.update(overrides)
     return DaemonStatus(**values)  # type: ignore[arg-type]  # test factory
@@ -105,7 +105,10 @@ def test_cache_section() -> None:
     assert scanned["that scan took"] == "took 4.5s, 15s ago (max age)"
     assert rows["next full scan"].startswith("max age in 1m40s")
     assert rows["rescan requested by"] == "tag update"
-    assert rows["worktree health"].startswith("1 issues, swept 10s ago (0.2s)")
+    assert rows["health"] == "1 error - run `b health` (checked 10s ago, every 1m00s)"
+    healthy = _status(health_issues=0, health_summary="ok")
+    rows = _rows(daemon_app.cache_section(healthy, _cache(), 1100.0))
+    assert rows["health"].startswith("ok (checked 10s ago")
 
 
 def test_cache_section_before_first_scan() -> None:
@@ -116,7 +119,7 @@ def test_cache_section_before_first_scan() -> None:
     assert rows["next full scan"] == "now"
     assert rows["last full scan"] == "-"
     assert rows["rescan requested by"] == "nobody"
-    assert rows["worktree health"] == "not swept yet"
+    assert rows["health"] == "not checked yet"
 
 
 def test_clients_section_marks_owner() -> None:

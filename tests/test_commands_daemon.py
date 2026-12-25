@@ -20,8 +20,9 @@ from homebase.cache.owner import (
     try_flock,
 )
 from homebase.commands import daemon
-from homebase.core.constants import CACHE_MAX_AGE_S, UI_TICK_WORKTREE_HEALTH_S
+from homebase.core.constants import CACHE_MAX_AGE_S, DAEMON_HEALTH_S
 from homebase.core.models import ProjectRow
+from homebase.workspace.health_report import HealthIssue, HealthReport
 
 
 def _row(path: Path) -> ProjectRow:
@@ -32,6 +33,11 @@ def _row(path: Path) -> ProjectRow:
         archived=False, restore_target=None, archived_ts=0, wip=False,
         suffix=None, worktree_of="", repo_dir="",
     )
+
+
+def _report(*severities: str) -> HealthReport:
+    issues = tuple(HealthIssue("worktree", s, "x", "/p", "", "", "", False) for s in severities)
+    return HealthReport(base_dir="/b", checked_at=0, took_s=0.1, issues=issues)
 
 
 SCAN_DIRTY: list[bool] = []
@@ -54,9 +60,7 @@ def scan(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Path]:
             [],
         ),
     )
-    monkeypatch.setattr(
-        daemon, "scan_worktree_health", lambda *_a, **_k: ([], [], 0, int(time.time()))
-    )
+    monkeypatch.setattr(daemon, "collect_health", lambda _base: _report())
     SCAN_DIRTY.clear()
     return rows
 
@@ -150,24 +154,22 @@ def test_ensure_owner_waits_for_holder(tmp_path: Path, capsys: pytest.CaptureFix
     release_cache_owner(st.owner)
 
 
-def test_sweep_worktree_health_logs_count_changes(
+def test_check_health_logs_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    results = [[{"kind": "x"}], [{"kind": "x"}], []]
-    monkeypatch.setattr(
-        daemon,
-        "scan_worktree_health",
-        lambda *_a, **_k: (results.pop(0), [], 1, 0),
-    )
+    results = [_report("error", "note"), _report("error", "note"), _report("note")]
+    monkeypatch.setattr(daemon, "collect_health", lambda _base: results.pop(0))
     st = _state(tmp_path)
     now = time.time()
-    daemon.sweep_worktree_health(st, now)
-    daemon.sweep_worktree_health(st, now + 1)  # not due yet
-    daemon.sweep_worktree_health(st, now + UI_TICK_WORKTREE_HEALTH_S)
-    daemon.sweep_worktree_health(st, now + 2 * UI_TICK_WORKTREE_HEALTH_S)
+    daemon.check_health(st, now)
+    daemon.check_health(st, now + 1)  # not due yet
+    daemon.check_health(st, now + DAEMON_HEALTH_S)
+    assert daemon.status_of(st).health_summary == "1 error, 1 note"
+    daemon.check_health(st, now + 2 * DAEMON_HEALTH_S)
     out = capsys.readouterr().out
-    assert out.count("worktree health issues=1") == 1
-    assert out.count("worktree health issues=0") == 1
+    assert out.count("health 1 error, 1 note - run `b health`") == 1
+    assert out.count("health ok, 1 note\n") == 1
+    assert st.health_issues == 0
     assert results == []
 
 
@@ -253,11 +255,11 @@ def test_status_of_carries_screen_details(tmp_path: Path) -> None:
     st.echo = False
     for i in range(daemon.DAEMON_STATUS_LOG_LINES + 5):
         st.log(f"line {i}")
-    st.begin("worktree health sweep")
+    st.begin("health check")
     status = daemon.status_of(st, now=123.0)
     assert status.heartbeat_ts == 123.0
     assert status.role == "waiting"
-    assert status.activity == "worktree health sweep"
+    assert status.activity == "health check"
     assert len(status.recent) == daemon.DAEMON_STATUS_LOG_LINES
     assert status.recent[-1].endswith(f"line {daemon.DAEMON_STATUS_LOG_LINES + 4}")
 
