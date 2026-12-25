@@ -521,13 +521,26 @@ def _row_keys_match(
     return True
 
 
+def _same_cell(old: object, new: object) -> bool:
+    # Text.__eq__ ignores the base style, so compare it separately.
+    if isinstance(old, Text) and isinstance(new, Text):
+        return old.style == new.style and old == new
+    return type(old) is type(new) and old == new
+
+
 def _patch_cells_in_place(
     table: DataTable, table_rows: list[tuple[str, list[object]]]
 ) -> bool:
     from textual.coordinate import Coordinate
 
     for idx, (_row_key, vals) in enumerate(table_rows):
+        try:
+            shown = table.get_row_at(idx)
+        except WIDGET_API_ERRORS:
+            return False
         for col_idx, value in enumerate(vals):
+            if col_idx < len(shown) and _same_cell(shown[col_idx], value):
+                continue
             try:
                 table.update_cell_at(Coordinate(idx, col_idx), value)
             except WIDGET_API_ERRORS:

@@ -12,8 +12,22 @@ _GLOBAL_CONFIG_BASE: Path | None = None
 _GLOBAL_CONFIG_DATA: dict[str, object] | None = None
 
 
+# base_dir as callers spell it -> resolved. Rendering asks for the config several
+# times per row, and resolving costs one lstat per path component.
+_RESOLVED_BASE: dict[Path, Path] = {}
+
+
+def resolved_base(base_dir: Path) -> Path:
+    resolved = _RESOLVED_BASE.get(base_dir)
+    if resolved is None:
+        resolved = base_dir.resolve()
+        _RESOLVED_BASE[base_dir] = resolved
+    return resolved
+
+
 def clear_global_config_cache(base_dir: Path | None = None) -> None:
     global _GLOBAL_CONFIG_BASE, _GLOBAL_CONFIG_DATA
+    _RESOLVED_BASE.clear()
     if base_dir is None:
         _GLOBAL_CONFIG_BASE = None
         _GLOBAL_CONFIG_DATA = None
@@ -30,7 +44,7 @@ def clear_global_config_cache(base_dir: Path | None = None) -> None:
 def load_global_config_dict(base_dir: Path) -> dict[str, object]:
     global _GLOBAL_CONFIG_BASE, _GLOBAL_CONFIG_DATA
 
-    base_res = base_dir.resolve()
+    base_res = resolved_base(base_dir)
     if _GLOBAL_CONFIG_BASE is not None and _GLOBAL_CONFIG_DATA is not None:
         if _GLOBAL_CONFIG_BASE == base_res:
             return _GLOBAL_CONFIG_DATA

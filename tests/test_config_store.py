@@ -242,3 +242,15 @@ def test_load_saved_filter_queries_from_data_saved_not_list() -> None:
     )
     assert saved == []
     assert named == {}
+
+
+def test_load_global_config_dict_resolves_base_once(tmp_path: Path, monkeypatch) -> None:
+    config_store.clear_global_config_cache()
+    config_store.save_global_config_dict(tmp_path, {"a": 1})
+    config_store.load_global_config_dict(tmp_path)
+
+    def fail(_self, strict: bool = False) -> Path:
+        raise AssertionError("resolved again")
+
+    monkeypatch.setattr(Path, "resolve", fail)
+    assert config_store.load_global_config_dict(tmp_path) == {"a": 1}

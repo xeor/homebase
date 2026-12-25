@@ -8,6 +8,7 @@ import yaml
 from rich.text import Text
 
 from ..config.property_defs import load_property_defs
+from ..config.store import resolved_base
 from ..core import packed_meta
 from ..core import utils as core_utils
 from ..core.constants import (
@@ -250,7 +251,7 @@ def _runtime_property_defs() -> list[PropertyDef]:
     if not base:
         return list(PROPERTY_DEFS)
     base_path = Path(base)
-    base_res = base_path.resolve()
+    base_res = resolved_base(base_path)
     conf = base_path / HOMEBASE_DIR_NAME / GLOBAL_CONFIG_FILE_NAME
     try:
         mtime_ns = int(conf.stat().st_mtime_ns) if conf.is_file() else -1

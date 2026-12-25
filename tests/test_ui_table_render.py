@@ -43,6 +43,9 @@ class _FakeDataTable:
         row, _col = coord
         return _FakeRowKey(self._rows[row][0]), object()
 
+    def get_row_at(self, row_index: int) -> list[object]:
+        return list(self._rows[row_index][1])
+
     def update_cell_at(self, coord: tuple[int, int], value: object) -> None:
         row, col = coord
         self._rows[row][1][col] = value
@@ -234,7 +237,7 @@ def test_refresh_table_updates_cells_in_place_when_row_keys_match() -> None:
     _run_refresh(app)
     assert app._table.clear_calls == 1
 
-    app._rows[0].description = "two"
+    app._rows[0].name = "two"
     _run_refresh(app)
 
     assert app._table.clear_calls == 1
@@ -280,3 +283,25 @@ def test_render_signature_changes_when_worktree_of_changes() -> None:
     app._rows[0].worktree_of = "foo"
     _run_refresh(app)
     assert app._table_render_signature != sig_before
+
+
+def test_refresh_table_patches_only_changed_cells() -> None:
+    rows = [_row(Path(f"/tmp/p{i}"), f"p{i}") for i in range(20)]
+    app = _FakeApp(rows)
+    _run_refresh(app)
+
+    rows[4].name = "renamed"
+    _run_refresh(app)
+    assert app._table.update_calls == 1
+    assert str(app._table._rows[4][1][0]) == "renamed"
+
+
+def test_refresh_table_patches_a_style_only_change() -> None:
+    rows = [_row(Path("/tmp/a"), "a"), _row(Path("/tmp/b"), "b")]
+    app = _FakeApp(rows)
+    _run_refresh(app)
+
+    rows[1].wip = True
+    _run_refresh(app)
+    assert app._table.update_calls == 1
+    assert app._table._rows[1][1][0].style == "#0f0"
