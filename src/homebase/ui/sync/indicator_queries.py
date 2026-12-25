@@ -112,13 +112,9 @@ def evaluate_query_paths(app: Any, query: dict[str, object]) -> set[Path]:
                 resolved = candidate.resolve()
             except OSError:
                 continue
-            for root in roots:
-                try:
-                    resolved.relative_to(root)
-                    out.add(root)
-                    break
-                except ValueError:
-                    continue
+            root = next((p for p in (resolved, *resolved.parents) if p in roots), None)
+            if root is not None:
+                out.add(root)
         return out
     return set()
 
