@@ -263,3 +263,35 @@ def test_unknown_migration_path_raises(tmp_path: Path) -> None:
             cache_store.cache_init(conn, cache_schema_version=6)
     finally:
         conn.close()
+
+
+def test_reads_do_not_wait_for_another_writer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from homebase.cache.api import cache_load_rows, cache_set_opened_ts, cache_store_rows
+    from homebase.core.models import ProjectRow
+
+    path = tmp_path / "p"
+    row = ProjectRow(
+        path=path, name="p", branch="-", dirty="-", last="-", src="fs", created="-",
+        tags=[], properties=[], description="", created_ts=0, last_ts=0, git_ts=0,
+        opened_ts=0, is_fork=False, is_tmp=False, archived=False, restore_target=None,
+        archived_ts=0, wip=False, suffix=None,
+    )
+    cache_store_rows(tmp_path, [row], [])
+    cache_set_opened_ts(tmp_path, path, 42)
+    connect = cache_store.cache_connect
+
+    def connect_no_wait(base_dir: Path) -> sqlite3.Connection:
+        conn = connect(base_dir)
+        conn.execute("PRAGMA busy_timeout=0")
+        return conn
+
+    monkeypatch.setattr(cache_store, "cache_connect", connect_no_wait)
+    writer = connect(tmp_path)
+    try:
+        writer.execute("BEGIN IMMEDIATE")
+        active, _archived, _ts = cache_load_rows(tmp_path)
+    finally:
+        writer.close()
+    assert [(r.path, r.opened_ts) for r in active] == [(path, 42)]

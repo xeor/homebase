@@ -56,9 +56,9 @@ def poll_cache_owner(app: Any, *, base_dir: Path) -> None:
     full_scan_ts = cache_full_scan_ts(base_dir)
     if full_scan_ts <= app.full_scan_seen_ts:
         return
-    app.full_scan_seen_ts = full_scan_ts
     if not app._reload_rows_from_cache():
         return
+    app.full_scan_seen_ts = full_scan_ts
     app._worker_debug(
         f"cache reloaded after owner rescan: active={len(app.active_rows)} archive={len(app.archived_rows)}"
     )

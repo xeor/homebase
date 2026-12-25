@@ -78,6 +78,8 @@ def cache_init(conn: sqlite3.Connection, *, cache_schema_version: int) -> None:
         return
 
     if cur_ver == cache_schema_version:
+        # No write here: every reader opens the cache through this function and
+        # must not wait for (or take) the write lock.
         _create_project_cache_current(conn)
     else:
         _migrate_project_cache(
@@ -85,11 +87,10 @@ def cache_init(conn: sqlite3.Connection, *, cache_schema_version: int) -> None:
             from_version=cur_ver,
             to_version=cache_schema_version,
         )
-
-    conn.execute(
-        "INSERT OR REPLACE INTO cache_meta(key, value) VALUES('schema_version', ?)",
-        (str(cache_schema_version),),
-    )
+        conn.execute(
+            "INSERT OR REPLACE INTO cache_meta(key, value) VALUES('schema_version', ?)",
+            (str(cache_schema_version),),
+        )
     conn.commit()
     cache_concurrency.record_set(cache_schema_version)
 

@@ -120,3 +120,18 @@ def test_poll_skips_after_fast_exit(tmp_path: Path) -> None:
     app = _make_app(fast_exit_requested=True)
     cache_owner.poll_cache_owner(app, base_dir=tmp_path)
     assert app.cache_owner_handle is None
+
+
+def test_poll_retries_a_failed_reload(tmp_path: Path) -> None:
+    _alive_daemon(tmp_path)
+    results = [False, True]
+    app = _make_app(_reload_rows_from_cache=lambda: results.pop(0))
+    cache_store_rows_merged(tmp_path, [], [], scan_started_ts=int(time.time()))
+    cache_owner.poll_cache_owner(app, base_dir=tmp_path)
+    assert app.full_scan_seen_ts == 0
+    assert app.table_refreshed == 0
+    _expire(app)
+    cache_owner.poll_cache_owner(app, base_dir=tmp_path)
+    assert results == []
+    assert app.full_scan_seen_ts > 0
+    assert app.table_refreshed == 1
