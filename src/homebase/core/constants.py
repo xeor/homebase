@@ -66,6 +66,7 @@ TMUX_SHELL_COMMANDS = {"sh", "bash", "zsh", "fish", "nu", "nushell", "tmux"}
 # HERDR_SOCKET_PATH into its panes; outside herdr the default socket is used.
 HERDR_DEFAULT_SOCKET = "~/.config/herdr/herdr.sock"
 HERDR_CALL_TIMEOUT_S = 2.0
+TMUX_PROBE_TIMEOUT_S = 5.0
 # Per-project herdr layout (`b herdr save|load`): all tabs of the project's
 # space, saved automatically (corex herdr plugin) and offered when the space
 # is opened. The state dir holds one file per asked space (`loading` / `done`).

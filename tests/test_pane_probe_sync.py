@@ -16,6 +16,7 @@ class _App:
     def __init__(self, defs: list[PropertyDef]) -> None:
         self.fast_exit_requested = False
         self.pane_probe_running = False
+        self.pane_probe_inside_tmux = False
         self.pane_probe_fast_until_ts = 0.0
         self.pane_probe_next_due_at = 0.0
         self.pane_probe_last_done_ts = 0.0
@@ -97,8 +98,7 @@ def test_resolve_cached_returns_none_for_invalid_path() -> None:
     assert pane_probe._resolve_cached(Path("\x00invalid\x00")) is None
 
 
-def test_pane_probe_desired_interval_uses_profile_policy(monkeypatch) -> None:
-    monkeypatch.setattr(pane_probe, "is_inside_current_tmux_pane", lambda: True)
+def test_pane_probe_desired_interval_uses_profile_policy() -> None:
     pdef = PropertyDef(
         key="act",
         label="act",
@@ -116,6 +116,7 @@ def test_pane_probe_desired_interval_uses_profile_policy(monkeypatch) -> None:
         },
     )
     app = _App([pdef])
+    app.pane_probe_inside_tmux = True
     out = pane_probe.pane_probe_desired_interval_s(app)
     assert out == 9.0
 

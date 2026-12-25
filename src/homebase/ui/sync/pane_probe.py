@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
+from ...core.constants import TMUX_PROBE_TIMEOUT_S
 from ...core.models import PaneRef
 from ...herdr.client import HerdrError, is_inside_herdr
 from ...herdr.client import socket_path as herdr_socket_path
@@ -62,8 +63,11 @@ _TMUX_PANE_FORMAT = (
 
 
 def _tmux_target(app: Any) -> tuple[list[str], str] | None:
-    """tmux command prefix + session to probe, or None when tmux is not usable."""
-    if is_inside_current_tmux_pane():
+    """tmux command prefix + session to probe, or None when tmux is not usable.
+
+    Runs tmux itself, so only call it from the probe worker."""
+    app.pane_probe_inside_tmux = is_inside_current_tmux_pane()
+    if app.pane_probe_inside_tmux:
         return ["tmux"], ""
     base_dir = getattr(app, "base_dir", None)
     if base_dir is None:
@@ -80,6 +84,7 @@ def _tmux_panes(tmux_prefix: list[str], session_target: str) -> list[PaneRef]:
         errors="replace",
         capture_output=True,
         check=False,
+        timeout=TMUX_PROBE_TIMEOUT_S,
     )
     if proc.returncode != 0:
         detail = (proc.stderr or "").strip() or f"exit {proc.returncode}"
@@ -127,25 +132,32 @@ def _map_panes(
         mapping.setdefault(project, []).append(replace(pane, cwd=cwd))
 
 
+def on_no_pane_source(app: Any) -> None:
+    if app.fast_exit_requested:
+        return
+    app.pane_probe_running = False
+    if app.open_panes_by_project:
+        changed_paths = list(app.open_panes_by_project.keys())
+        app.open_panes_by_project = {}
+        app.open_pane_count_by_project = {}
+        app.open_pane_overflow_projects = set()
+        app._queue_dynamic_property_refresh(changed_paths)
+    app.pane_probe_next_due_at = time.time() + app._pane_probe_desired_interval_s()
+
+
 def start_probe_open_panes(app: Any) -> None:
     if app.fast_exit_requested or app.pane_probe_running:
-        return
-    tmux_target = _tmux_target(app)
-    use_herdr = herdr_socket_path() is not None
-    if tmux_target is None and not use_herdr:
-        if app.open_panes_by_project:
-            changed_paths = list(app.open_panes_by_project.keys())
-            app.open_panes_by_project = {}
-            app.open_pane_count_by_project = {}
-            app.open_pane_overflow_projects = set()
-            app._queue_dynamic_property_refresh(changed_paths)
-        app.pane_probe_next_due_at = time.time() + app._pane_probe_desired_interval_s()
         return
     app.pane_probe_running = True
 
     def worker() -> None:
         mapping: dict[Path, list[PaneRef]] = {}
         try:
+            tmux_target = _tmux_target(app)
+            use_herdr = herdr_socket_path() is not None
+            if tmux_target is None and not use_herdr:
+                app.call_from_thread(on_no_pane_source, app)
+                return
             scan_limit = app._pane_probe_project_scan_limit()
             rows_all = _rows_to_probe(app, scan_limit)
             project_root_to_row_path: dict[Path, Path] = {}
@@ -251,7 +263,7 @@ def on_probe_open_panes_done(app: Any, mapping: dict[Path, list[PaneRef]]) -> No
 
 
 def pane_probe_desired_interval_s(app: Any) -> float:
-    if not (is_inside_current_tmux_pane() or is_inside_herdr()):
+    if not (app.pane_probe_inside_tmux or is_inside_herdr()):
         return app._pane_probe_profile_slow_interval_s()
     fast_interval_s = app._pane_probe_profile_fast_interval_s()
     slow_interval_s = app._pane_probe_profile_slow_interval_s()

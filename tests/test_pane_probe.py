@@ -194,6 +194,7 @@ def test_on_probe_done_schedules_next_due(tmp_path: Path, monkeypatch) -> None:
 class _IntervalApp:
     def __init__(self) -> None:
         self.pane_probe_fast_until_ts = 0.0
+        self.pane_probe_inside_tmux = False
         self.view_mode = "archive"
         self.query = ""
 
@@ -207,10 +208,9 @@ class _IntervalApp:
         return [{"id": "name"}, {"id": "branch"}]
 
 
-def test_desired_interval_slow_when_not_in_tmux(monkeypatch) -> None:
-    """Without ``$TMUX`` the probe drops to the slow cadence — there's
+def test_desired_interval_slow_when_not_in_tmux() -> None:
+    """Outside tmux the probe drops to the slow cadence — there's
     no tmux server to talk to."""
-    monkeypatch.delenv("TMUX", raising=False)
     app = _IntervalApp()
     assert pp.pane_probe_desired_interval_s(app) == 30.0
 
@@ -218,9 +218,9 @@ def test_desired_interval_slow_when_not_in_tmux(monkeypatch) -> None:
 def test_desired_interval_fast_when_in_fast_window(monkeypatch) -> None:
     """If a recent event armed a fast window, that wins regardless of
     view or query state."""
-    monkeypatch.setattr(pp, "is_inside_current_tmux_pane", lambda: True)
     monkeypatch.setattr(pp.time, "time", lambda: 100.0)
     app = _IntervalApp()
+    app.pane_probe_inside_tmux = True
     app.pane_probe_fast_until_ts = 200.0
     assert pp.pane_probe_desired_interval_s(app) == 1.5
 
@@ -229,9 +229,9 @@ def test_desired_interval_fast_when_properties_column_visible(monkeypatch) -> No
     """The properties column shows per-project info that depends on
     pane state — keep the probe at fast cadence whenever it's
     visible."""
-    monkeypatch.setattr(pp, "is_inside_current_tmux_pane", lambda: True)
     monkeypatch.setattr(pp.time, "time", lambda: 100.0)
     app = _IntervalApp()
+    app.pane_probe_inside_tmux = True
     app.view_mode = "active"
     app._table_visible_columns_for_view = lambda _m: [{"id": "properties"}]
     assert pp.pane_probe_desired_interval_s(app) == 1.5
@@ -241,18 +241,18 @@ def test_desired_interval_fast_when_query_contains_act(monkeypatch) -> None:
     """A query that includes the literal ``act`` token (e.g. ``:act``,
     ``act+``, etc.) implies the user is filtering on activity — go
     fast."""
-    monkeypatch.setattr(pp, "is_inside_current_tmux_pane", lambda: True)
     monkeypatch.setattr(pp.time, "time", lambda: 100.0)
     app = _IntervalApp()
+    app.pane_probe_inside_tmux = True
     app.query = ":act"
     assert pp.pane_probe_desired_interval_s(app) == 1.5
 
 
 def test_desired_interval_slow_default(monkeypatch) -> None:
     """In tmux, archive view, no fast triggers — slow cadence."""
-    monkeypatch.setenv("TMUX", "/tmp/tmux-1")
     monkeypatch.setattr(pp.time, "time", lambda: 100.0)
     app = _IntervalApp()
+    app.pane_probe_inside_tmux = True
     assert pp.pane_probe_desired_interval_s(app) == 30.0
 
 
@@ -327,11 +327,22 @@ class _StartApp:
         self.pane_probe_next_due_at = 0.0
         self.queued: list[list[Path]] = []
 
+    def call_from_thread(self, fn, *args) -> None:
+        fn(*args)
+
     def _queue_dynamic_property_refresh(self, paths: list[Path]) -> None:
         self.queued.append(list(paths))
 
     def _pane_probe_desired_interval_s(self) -> float:
         return 60.0
+
+
+class _InlineThread:
+    def __init__(self, *, target, daemon: bool) -> None:
+        self._target = target
+
+    def start(self) -> None:
+        self._target()
 
 
 def test_start_probe_skips_when_fast_exit() -> None:
@@ -347,6 +358,7 @@ def test_start_probe_clears_stale_state_when_no_tmux(monkeypatch, tmp_path: Path
     cleared and dependents requeued."""
     monkeypatch.delenv("TMUX", raising=False)
     monkeypatch.setattr(pp.time, "time", lambda: 1000.0)
+    monkeypatch.setattr(pp.threading, "Thread", _InlineThread)
     app = _StartApp()
     p = tmp_path / "p"
     app.open_panes_by_project = {p: [_pane(p)]}
@@ -355,16 +367,39 @@ def test_start_probe_clears_stale_state_when_no_tmux(monkeypatch, tmp_path: Path
     assert app.open_panes_by_project == {}
     assert app.open_pane_count_by_project == {}
     assert app.queued and app.queued[0] == [p]
+    assert app.pane_probe_running is False
     assert app.pane_probe_next_due_at == 1060.0
 
 
 def test_start_probe_no_clear_when_no_tmux_and_already_empty(monkeypatch) -> None:
     monkeypatch.delenv("TMUX", raising=False)
     monkeypatch.setattr(pp.time, "time", lambda: 1000.0)
+    monkeypatch.setattr(pp.threading, "Thread", _InlineThread)
     app = _StartApp()
     pp.start_probe_open_panes(app)
     assert app.queued == []
+    assert app.pane_probe_running is False
     assert app.pane_probe_next_due_at == 1060.0
+
+
+def test_start_probe_never_runs_tmux_on_the_calling_thread(monkeypatch) -> None:
+    """tmux may answer slowly (or not at all); the caller is the UI thread."""
+    app = _StartApp()
+    done = threading.Event()
+    seen: list[threading.Thread] = []
+
+    def fake_target(_app) -> None:
+        seen.append(threading.current_thread())
+
+    def call_from_thread(fn, *args) -> None:
+        fn(*args)
+        done.set()
+
+    app.call_from_thread = call_from_thread
+    monkeypatch.setattr(pp, "_tmux_target", fake_target)
+    pp.start_probe_open_panes(app)
+    assert done.wait(5)
+    assert seen and seen[0] is not threading.current_thread()
 
 
 # ---- start_probe_open_panes (herdr source) --------------------------

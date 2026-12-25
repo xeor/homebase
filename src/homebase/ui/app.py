@@ -622,6 +622,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self.open_pane_count_by_project: dict[Path, int] = {}
         self.open_pane_overflow_projects: set[Path] = set()
         self.pane_probe_running = False
+        self.pane_probe_inside_tmux = False
         self.pane_state_sig = ""
         self.pane_probe_next_due_at = 0.0
         self.pane_probe_last_done_ts = 0.0
