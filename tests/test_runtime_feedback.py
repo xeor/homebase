@@ -353,3 +353,20 @@ def test_set_reconcile_skip_reason_updates_when_different() -> None:
     runtime_feedback.set_reconcile_skip_reason(app, "first")
     runtime_feedback.set_reconcile_skip_reason(app, "second")
     assert app.reconcile_last_skip_reason == "second"
+
+
+def test_warm_row_health_leaves_nothing_to_parse_for_the_ui_thread() -> None:
+    app = _make_app(_health_memo={})
+    row = SimpleNamespace(path="/a", name="A")
+    calls: list[str] = []
+
+    def _health(path):
+        calls.append(path)
+        return ("warning", "broken")
+
+    kw = {"base_meta_health": _health, "base_meta_signature": lambda _p: ("dir", 1)}
+    runtime_feedback.warm_row_health(app, [row], **kw)
+    assert app.log_calls == []
+    runtime_feedback.log_row_health_issues(app, [row], **kw)
+    assert calls == ["/a"]
+    assert len(app.log_calls) == 1

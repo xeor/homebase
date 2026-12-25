@@ -14,7 +14,7 @@ from ...cache.owner import request_cache_refresh
 from ...core.models import CacheRefreshOutcome, OperationResult, ProjectRow
 from ...core.utils import CACHE_REFRESH_ERRORS, WIDGET_API_ERRORS
 from ...workspace.rows import collect_workspace_rows
-from .cache_owner import is_cache_owner
+from .cache_owner import is_cache_owner, show_reloaded_rows
 
 
 def start_cache_refresh(
@@ -126,16 +126,14 @@ def on_cache_refresh_done(app: Any, *, base_dir: Path, outcome: CacheRefreshOutc
                 "cache_store",
                 f"cache store failed ({exc.__class__.__name__}): {exc}",
             )
-        if app._reload_rows_from_cache():
+
+        def applied() -> None:
             app._worker_debug(
                 f"cache refresh done: epoch={outcome.epoch} active={len(app.active_rows)} archive={len(app.archived_rows)}"
             )
-            try:
-                app._refresh_table()
-                app._restore_table_position()
-                app._refresh_side()
-            except (*WIDGET_API_ERRORS, NoMatches):
-                pass
+            show_reloaded_rows(app)
+
+        app._start_reload_rows(applied)
 
     if app.cache_refresh_pending:
         reason = app.cache_refresh_pending_reason or "pending"

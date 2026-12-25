@@ -60,6 +60,40 @@ def show_runtime_error(
         return
 
 
+def _row_health(
+    app: Any,
+    path: Any,
+    *,
+    base_meta_health: Callable[[Any], tuple[str, str]],
+    base_meta_signature: Callable[[Any], tuple[object, ...]],
+) -> tuple[str, str]:
+    key = base_meta_signature(path)
+    memo = app._health_memo.get(path)
+    if memo is not None and memo[0] == key:
+        return memo[1]
+    health = base_meta_health(path)
+    app._health_memo[path] = (key, health)
+    return health
+
+
+def warm_row_health(
+    app: Any,
+    rows: list[Any],
+    *,
+    base_meta_health: Callable[[Any], tuple[str, str]],
+    base_meta_signature: Callable[[Any], tuple[object, ...]],
+) -> None:
+    """Parse new or changed metadata in a worker, so ``log_row_health_issues``
+    only has to compare signatures on the UI thread."""
+    for row in rows:
+        _row_health(
+            app,
+            row.path,
+            base_meta_health=base_meta_health,
+            base_meta_signature=base_meta_signature,
+        )
+
+
 def log_row_health_issues(
     app: Any,
     rows: list[Any],
@@ -71,13 +105,12 @@ def log_row_health_issues(
         if base_meta_signature is None:
             level, detail = base_meta_health(row.path)
         else:
-            key = base_meta_signature(row.path)
-            memo = app._health_memo.get(row.path)
-            if memo is not None and memo[0] == key:
-                level, detail = memo[1]
-            else:
-                level, detail = base_meta_health(row.path)
-                app._health_memo[row.path] = (key, (level, detail))
+            level, detail = _row_health(
+                app,
+                row.path,
+                base_meta_health=base_meta_health,
+                base_meta_signature=base_meta_signature,
+            )
         if level == "ok":
             app._health_issue_seen.pop(row.path, None)
             continue

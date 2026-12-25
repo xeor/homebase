@@ -210,3 +210,92 @@ def test_reload_rows_from_cache_returns_false_when_empty(tmp_path: Path) -> None
         app, base_dir=tmp_path, cache_max_age_s=60
     )
     assert ok is False
+
+
+class _HeldThread:
+    """Runs its target when the test says so, like a slow worker."""
+
+    held: list[_HeldThread] = []
+
+    def __init__(self, *, target, daemon: bool) -> None:
+        self.run = target
+
+    def start(self) -> None:
+        self.held.append(self)
+
+
+def _make_reload_app(monkeypatch, loads: list[object]) -> SimpleNamespace:
+    def load(_base, _max_age, **_kw):
+        value = loads.pop(0)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    _HeldThread.held = []
+    monkeypatch.setattr(cache_state.threading, "Thread", _HeldThread)
+    monkeypatch.setattr(cache_state, "cache_load_rows", load)
+    app = _make_cache_app(
+        fast_exit_requested=False,
+        rows_reload_running=False,
+        rows_reload_token=0,
+        applied=0,
+        warmed=[],
+    )
+    app._warm_row_health = app.warmed.extend
+    app.call_from_thread = lambda fn, *args: fn(*args)
+    return app
+
+
+def _start_reload(app: SimpleNamespace, base: Path) -> None:
+    cache_state.start_reload_rows(
+        app,
+        base_dir=base,
+        cache_max_age_s=60,
+        on_applied=lambda: setattr(app, "applied", app.applied + 1),
+    )
+
+
+def test_start_reload_rows_applies_in_the_background(tmp_path: Path, monkeypatch) -> None:
+    app = _make_reload_app(monkeypatch, [(["a"], ["b"], 7)])
+    _start_reload(app, tmp_path)
+    assert app.rows_reload_running is True
+    assert app.active_rows == []
+    _HeldThread.held[0].run()
+    assert (app.active_rows, app.archived_rows, app.cache_last_refresh_ts) == (["a"], ["b"], 7)
+    assert app.warmed == ["a", "b"]
+    assert app.applied == 1
+    assert app.rows_reload_running is False
+
+
+def test_start_reload_rows_reads_again_after_a_local_change(
+    tmp_path: Path, monkeypatch
+) -> None:
+    app = _make_reload_app(monkeypatch, [(["old"], [], 1), (["new"], [], 2)])
+    _start_reload(app, tmp_path)
+    cache_state.touch_rows_cache(app, base_dir=tmp_path, rows=[], removed=[])
+    _HeldThread.held[0].run()
+    assert app.active_rows == []
+    assert app.applied == 0
+    _HeldThread.held[1].run()
+    assert app.active_rows == ["new"]
+    assert app.applied == 1
+
+
+def test_start_reload_rows_latest_call_wins(tmp_path: Path, monkeypatch) -> None:
+    app = _make_reload_app(monkeypatch, [(["first"], [], 1), (["second"], [], 2)])
+    _start_reload(app, tmp_path)
+    _start_reload(app, tmp_path)
+    _HeldThread.held[0].run()
+    assert app.applied == 0
+    _HeldThread.held[1].run()
+    assert app.active_rows == ["second"]
+    assert app.applied == 1
+
+
+def test_start_reload_rows_logs_a_failed_read(tmp_path: Path, monkeypatch) -> None:
+    app = _make_reload_app(monkeypatch, [OSError("disk")])
+    _start_reload(app, tmp_path)
+    _HeldThread.held[0].run()
+    assert app.rows_reload_running is False
+    assert app.applied == 0
+    assert app.logged_errors == [("cache_reload", "cache reload failed: OSError: disk")]

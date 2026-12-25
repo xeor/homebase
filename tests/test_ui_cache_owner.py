@@ -37,18 +37,22 @@ def _make_app(**overrides: object) -> SimpleNamespace:
         archived_rows=[],
         debug_msgs=[],
         reloads=0,
+        rows_reload_running=False,
+        position_restores=0,
         table_refreshed=0,
         refresh_calls=[],
     )
     app._worker_debug = lambda msg: app.debug_msgs.append(msg)
 
-    def _reload() -> bool:
+    def _start_reload(on_applied) -> None:
         app.reloads += 1
-        return True
+        on_applied()
 
-    app._reload_rows_from_cache = _reload
+    app._start_reload_rows = _start_reload
     app._refresh_table = lambda: setattr(app, "table_refreshed", app.table_refreshed + 1)
-    app._restore_table_position = lambda: None
+    app._restore_table_position = lambda: setattr(
+        app, "position_restores", app.position_restores + 1
+    )
     app._refresh_side = lambda: None
     app._start_cache_refresh = lambda reason, force: app.refresh_calls.append((reason, force))
     for key, value in overrides.items():
@@ -98,6 +102,8 @@ def test_poll_non_owner_reloads_once_per_full_scan(tmp_path: Path) -> None:
     cache_owner.poll_cache_owner(app, base_dir=tmp_path)
     assert app.reloads == 1
     assert app.table_refreshed == 1
+    # Would scroll a user who is browsing back to the selected row.
+    assert app.position_restores == 0
     _expire(app)
     cache_owner.poll_cache_owner(app, base_dir=tmp_path)
     assert app.reloads == 1
@@ -124,14 +130,19 @@ def test_poll_skips_after_fast_exit(tmp_path: Path) -> None:
 
 def test_poll_retries_a_failed_reload(tmp_path: Path) -> None:
     _alive_daemon(tmp_path)
-    results = [False, True]
-    app = _make_app(_reload_rows_from_cache=lambda: results.pop(0))
+    pending: list = []
+    app = _make_app(_start_reload_rows=pending.append)
     cache_store_rows_merged(tmp_path, [], [], scan_started_ts=int(time.time()))
     cache_owner.poll_cache_owner(app, base_dir=tmp_path)
     assert app.full_scan_seen_ts == 0
     assert app.table_refreshed == 0
-    _expire(app)
+    # Still loading: no second worker.
+    app.rows_reload_running = True
     cache_owner.poll_cache_owner(app, base_dir=tmp_path)
-    assert results == []
+    assert len(pending) == 1
+    app.rows_reload_running = False
+    cache_owner.poll_cache_owner(app, base_dir=tmp_path)
+    assert len(pending) == 2
+    pending[1]()
     assert app.full_scan_seen_ts > 0
     assert app.table_refreshed == 1

@@ -53,18 +53,27 @@ def poll_cache_owner(app: Any, *, base_dir: Path) -> None:
         if request is not None:
             app._start_cache_refresh(f"requested: {request[0]}", force=True)
         return
+    if app.rows_reload_running:
+        return
     full_scan_ts = cache_full_scan_ts(base_dir)
     if full_scan_ts <= app.full_scan_seen_ts:
         return
-    if not app._reload_rows_from_cache():
-        return
-    app.full_scan_seen_ts = full_scan_ts
-    app._worker_debug(
-        f"cache reloaded after owner rescan: active={len(app.active_rows)} archive={len(app.archived_rows)}"
-    )
+
+    def applied() -> None:
+        app.full_scan_seen_ts = full_scan_ts
+        app._worker_debug(
+            f"cache reloaded after owner rescan: active={len(app.active_rows)} archive={len(app.archived_rows)}"
+        )
+        show_reloaded_rows(app)
+
+    app._start_reload_rows(applied)
+
+
+def show_reloaded_rows(app: Any) -> None:
+    # The table keeps cursor and scroll itself. Restoring the saved position
+    # here would scroll a user who is browsing back to the selected row.
     try:
         app._refresh_table()
-        app._restore_table_position()
         app._refresh_side()
     except (*WIDGET_API_ERRORS, NoMatches):
         pass

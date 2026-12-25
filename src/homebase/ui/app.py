@@ -582,6 +582,8 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self.cache_worker_started_ts = 0.0
         self.cache_worker_last_done_ts = 0.0
         self.cache_refresh_epoch = 0
+        self.rows_reload_running = False
+        self.rows_reload_token = 0
         self.cache_refresh_pending = False
         self.cache_refresh_pending_force = False
         self.cache_refresh_pending_reason = ""
@@ -728,6 +730,14 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
 
     def _log_row_health_issues(self, rows: list[ProjectRow]) -> None:
         textual_ui_runtime_feedback.log_row_health_issues(
+            self,
+            rows,
+            base_meta_health=base_meta_health,
+            base_meta_signature=base_meta_signature,
+        )
+
+    def _warm_row_health(self, rows: list[ProjectRow]) -> None:
+        textual_ui_runtime_feedback.warm_row_health(
             self,
             rows,
             base_meta_health=base_meta_health,
@@ -1597,6 +1607,14 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             self,
             base_dir=self.base_dir,
             cache_max_age_s=CACHE_MAX_AGE_S,
+        )
+
+    def _start_reload_rows(self, on_applied: Callable[[], None]) -> None:
+        textual_ui_cache_state.start_reload_rows(
+            self,
+            base_dir=self.base_dir,
+            cache_max_age_s=CACHE_MAX_AGE_S,
+            on_applied=on_applied,
         )
 
     def _start_cache_refresh(self, reason: str, force: bool = False) -> None:

@@ -63,7 +63,7 @@ def _make_app(**overrides: object) -> SimpleNamespace:
     app._on_cache_refresh_done = lambda outcome: app.__dict__.__setitem__(
         "_done_outcome", outcome
     )
-    app._reload_rows_from_cache = lambda: True
+    app._start_reload_rows = lambda on_applied: on_applied()
     app._start_cache_refresh = lambda reason, *, force: app.__dict__.setdefault(
         "_pending_start", []
     ).append((reason, force))
