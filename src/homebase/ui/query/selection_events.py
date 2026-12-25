@@ -4,6 +4,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ..table.row_helpers import index_of_path
+
 
 def apply_category(row: Any, suffix: str | None, *, suffixes: list[str]) -> Path | None:
     if bool(getattr(row, "archived", False)):
@@ -105,7 +107,7 @@ def on_data_table_row_highlighted(app: Any, event: Any) -> None:
     highlighted_path = _row_key_path(event)
     if highlighted_path is None:
         return
-    if not any(app._same_path(row.path, highlighted_path) for row in app._current_rows()):
+    if index_of_path(app._current_rows(), highlighted_path) < 0:
         return
     if _apply_restore_highlight(app, highlighted_path):
         return

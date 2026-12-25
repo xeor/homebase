@@ -11,6 +11,7 @@ from ...config.tag_rules import is_group_only, resolve_for_display
 from ...core.constants import COLOR_PENDING_HEX, COLOR_WORKTREE_PARENT_HEX
 from ...core.models import ProjectRow
 from ...core.utils import WIDGET_API_ERRORS
+from .row_helpers import index_of_path
 
 
 def _row_sig(row: ProjectRow) -> tuple[object, ...]:
@@ -561,20 +562,14 @@ def _try_in_place_patch(
     return True
 
 
-def _find_index(rows: list[ProjectRow], target: Path | None, same: Callable) -> int:
-    if target is None:
-        return -1
-    return next((i for i, row in enumerate(rows) if same(row.path, target)), -1)
-
-
 def _resolve_cursor_index(
     app: Any, rows: list[ProjectRow], prev_cursor_row: int
 ) -> int:
-    selected_idx = _find_index(rows, app.selected_path, app._same_path)
+    selected_idx = index_of_path(rows, app.selected_path)
     if selected_idx >= 0:
         return selected_idx
     target = app._restore_target_path.get(app.view_mode)
-    target_idx = _find_index(rows, target, app._same_path)
+    target_idx = index_of_path(rows, target)
     if target_idx >= 0:
         app.selected_path = rows[target_idx].path
         app._view_selected_path[app.view_mode] = app.selected_path

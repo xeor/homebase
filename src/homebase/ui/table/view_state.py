@@ -4,6 +4,8 @@ from typing import Any
 
 from textual.widgets import DataTable
 
+from .row_helpers import index_of_path
+
 
 def capture_table_position(app: Any, *, widget_projects: str) -> bool:
     if app._restore_pending.get(app.view_mode, False) or app._restore_apply_scroll.get(
@@ -45,12 +47,7 @@ def capture_table_position(app: Any, *, widget_projects: str) -> bool:
         app._view_scroll_y[app.view_mode] = app._state_scroll_y
         changed = True
     rows = app._current_rows()
-    selected_idx = -1
-    if app.selected_path is not None:
-        selected_idx = next(
-            (i for i, row in enumerate(rows) if app._same_path(row.path, app.selected_path)),
-            -1,
-        )
+    selected_idx = index_of_path(rows, app.selected_path)
     if selected_idx < 0:
         selected_idx = app._state_cursor_row
     row_offset = max(0, selected_idx - app._state_scroll_y)
@@ -150,20 +147,10 @@ def restore_table_position(app: Any, *, widget_projects: str) -> None:
 
     idx = 0
     if app.selected_path is not None:
-        idx = next(
-            (i for i, row in enumerate(rows) if app._same_path(row.path, app.selected_path)),
-            -1,
-        )
+        idx = index_of_path(rows, app.selected_path)
     if idx < 0:
         target = app._restore_target_path.get(app.view_mode)
-        target_idx = (
-            next(
-                (i for i, row in enumerate(rows) if app._same_path(row.path, target)),
-                -1,
-            )
-            if target is not None
-            else -1
-        )
+        target_idx = index_of_path(rows, target)
         if target_idx >= 0:
             idx = target_idx
             app.selected_path = rows[idx].path

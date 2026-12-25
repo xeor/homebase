@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 from homebase.core.models import ProjectRow
 from homebase.ui.table import row_helpers
@@ -67,3 +68,25 @@ def test_has_open_pane_threshold() -> None:
     assert row_helpers.has_open_pane(Path("/a"), counts) is False
     assert row_helpers.has_open_pane(Path("/b"), counts) is True
     assert row_helpers.has_open_pane(Path("/c"), counts) is False
+
+
+def test_index_of_path_matches_literal_and_symlinked_base(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    (real / "a").mkdir(parents=True)
+    (real / "b").mkdir()
+    (tmp_path / "link").symlink_to(real)
+    rows = [SimpleNamespace(path=real / "a"), SimpleNamespace(path=real / "b")]
+    assert row_helpers.index_of_path(rows, real / "b") == 1
+    assert row_helpers.index_of_path(rows, tmp_path / "link" / "b") == 1
+    assert row_helpers.index_of_path(rows, real / "missing") == -1
+    assert row_helpers.index_of_path(rows, None) == -1
+
+
+def test_index_of_path_does_not_resolve_unrelated_rows(monkeypatch) -> None:
+    def fail(_a, _b):
+        raise AssertionError("resolved an unrelated row")
+
+    monkeypatch.setattr(row_helpers, "same_path", fail)
+    rows = [SimpleNamespace(path=Path(f"/base/p{i}")) for i in range(50)]
+    assert row_helpers.index_of_path(rows, Path("/base/p49")) == 49
+    assert row_helpers.index_of_path(rows, Path("/base/filtered-out")) == -1

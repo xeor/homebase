@@ -6,6 +6,7 @@ from textual.widgets import DataTable
 
 from ...core.models import ProjectRow
 from ...workspace.rows import sort_rows
+from .row_helpers import index_of_path
 
 
 def all_tags(app: Any) -> list[str]:
@@ -67,23 +68,18 @@ def selected_row(app: Any) -> ProjectRow | None:
     idx = app._rows_index_by_path.get(app.selected_path)
     if idx is not None and 0 <= idx < len(rows):
         return rows[idx]
-    for i, row in enumerate(rows):
-        if app._same_path(row.path, app.selected_path):
-            app._rows_index_by_path[row.path] = i
-            return row
-    return None
+    i = index_of_path(rows, app.selected_path)
+    if i < 0:
+        return None
+    app._rows_index_by_path[app.selected_path] = i
+    return rows[i]
 
 
 def move_selection(app: Any, delta: int, *, widget_projects: str) -> ProjectRow | None:
     rows = app._current_rows()
     if not rows:
         return None
-    idx = 0
-    if app.selected_path is not None:
-        idx = next(
-            (i for i, row in enumerate(rows) if app._same_path(row.path, app.selected_path)),
-            0,
-        )
+    idx = max(0, index_of_path(rows, app.selected_path))
     nxt = max(0, min(len(rows) - 1, idx + delta))
     app.selected_path = rows[nxt].path
     table = app.query_one(widget_projects, DataTable)
