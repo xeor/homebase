@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ...core.constants import SIDE_DEBOUNCED_TABS
 from ..table.row_helpers import index_of_path
 
 
@@ -70,7 +71,10 @@ def _commit_selected_row(app: Any, path: Path) -> None:
     app._restore_pending[app.view_mode] = False
     app._restore_apply_scroll[app.view_mode] = False
     app._mark_state_dirty()
-    app._refresh_side()
+    if app.side_main_tab == "selected" and app.side_selected_tab in SIDE_DEBOUNCED_TABS:
+        app._refresh_side_soon()
+    else:
+        app._refresh_side()
 
 
 def _apply_restore_highlight(app: Any, highlighted_path: Path) -> bool:

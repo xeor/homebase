@@ -434,7 +434,6 @@ def on_selected_details_done(
     if refreshed is None:
         app._refresh_side()
         return
-    app.selected_path = refreshed.path
     app.side_detail_row = refreshed.path
     app.side_git_text = git_text
     app.side_files_text = files_text

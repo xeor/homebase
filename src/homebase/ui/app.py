@@ -18,6 +18,7 @@ from textual.command import CommandPalette
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Key
 from textual.screen import ModalScreen
+from textual.timer import Timer
 from textual.widgets import (
     Button,
     DataTable,
@@ -107,6 +108,7 @@ from ..core.constants import (
     STATE_KEY_SIDE_SETTINGS,
     TABLE_COLUMN_VIEWS,
     TABLE_SIDE_WIDTH_PRESETS,
+    UI_SIDE_DEBOUNCE_S,
     UI_TICK_BUSY_S,
     UI_TICK_CACHE_OWNER_POLL_S,
     UI_TICK_FOCUS_WARM_S,
@@ -625,6 +627,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self.open_pane_overflow_projects: set[Path] = set()
         self.pane_probe_running = False
         self.pane_probe_inside_tmux = False
+        self._side_refresh_timer: Timer | None = None
         self.pane_state_sig = ""
         self.pane_probe_next_due_at = 0.0
         self.pane_probe_last_done_ts = 0.0
@@ -2178,6 +2181,11 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             widget_projects=WIDGET_PROJECTS,
         )
 
+
+    def _refresh_side_soon(self) -> None:
+        if self._side_refresh_timer is not None:
+            self._side_refresh_timer.stop()
+        self._side_refresh_timer = self.set_timer(UI_SIDE_DEBOUNCE_S, self._refresh_side)
 
     def _clear_project_row_highlight_suspend(self) -> None:
         self._suspend_project_row_highlight = False

@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from homebase.ui.query import selection_events
+from homebase.ui.side import panel
+
+
+def _highlight(tab: str) -> list[str]:
+    calls: list[str] = []
+    path = Path("/base/b")
+    app = SimpleNamespace(
+        side_main_tab="selected",
+        side_selected_tab=tab,
+        view_mode="active",
+        selected_path=Path("/base/a"),
+        _readme_nav_allow_until=float("inf"),
+        _suspend_project_row_highlight=False,
+        _view_selected_path={},
+        _restore_target_path={},
+        _restore_pending={},
+        _restore_apply_scroll={},
+        _current_rows=lambda: [SimpleNamespace(path=path)],
+        _bump_row_usage=lambda _path, _weight: None,
+        _mark_state_dirty=lambda: None,
+        _refresh_side=lambda: calls.append("now"),
+        _refresh_side_soon=lambda: calls.append("soon"),
+    )
+    event = SimpleNamespace(
+        data_table=SimpleNamespace(id="projects"), row_key=SimpleNamespace(value=str(path))
+    )
+    selection_events.on_data_table_row_highlighted(app, event)
+    assert app.selected_path == path
+    return calls
+
+
+@pytest.mark.parametrize("tab", ["readme", "notes", "git", "files", "events"])
+def test_cursor_move_defers_slow_side_tabs(tab: str) -> None:
+    assert _highlight(tab) == ["soon"]
+
+
+def test_cursor_move_updates_the_overview_at_once() -> None:
+    assert _highlight("overview") == ["now"]
+
+
+def test_details_done_keeps_a_newer_selection() -> None:
+    row = SimpleNamespace(path=Path("/base/a"), name="a")
+    app = SimpleNamespace(
+        fast_exit_requested=False,
+        detail_worker_token=1,
+        detail_worker_running=True,
+        detail_worker_path=row.path,
+        selected_path=Path("/base/b"),
+        _upsert_row_local=lambda _row: None,
+        _touch_rows_cache=lambda _rows: None,
+        _refresh_table=lambda: None,
+        _refresh_side=lambda: None,
+    )
+    panel.on_selected_details_done(
+        app, token=1, path=row.path, refreshed=row, git_text="g", files_text="f",
+        err_exc=None, err_tail="", log_success=False,
+    )
+    assert app.selected_path == Path("/base/b")
+    assert app.side_detail_row == row.path
