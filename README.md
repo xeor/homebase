@@ -2,7 +2,7 @@
 
 Personal project workspace TUI + CLI. The `b` (or `homebase`) command
 opens a textual UI over a directory of projects, with archive,
-filtering, tagging, and tmux integration.
+filtering, tagging, and tmux / herdr integration.
 
 [Screenshots](docs/screenshots.md)
 
@@ -121,7 +121,7 @@ uv run b                   # interactive TUI
 uv run b version           # print version
 uv run b ls                # fast cache-backed project list (names only)
 uv run b ls -l             # long format (modified / size / tags)
-uv run b ls tag:work       # filter (same syntax as the TUI's QUERY input)
+uv run b ls '#work'        # filter (same syntax as the TUI's QUERY input)
 uv run b ls --git          # re-probe git + show BRANCH column (slower)
 uv run b ls --archived     # list archived projects
 uv run b help              # full subcommand list
@@ -132,8 +132,8 @@ uv run b new               # new-project wizard
 uv run b archive mv .      # archive current dir
 uv run b benchmark run # synthetic perf bench
 uv run b example generate --path /tmp/demo  # throwaway demo base
-uv run b c tmp         # quick-create from template key
-uv run b c tmp --debug # preview actions, no changes
+uv run b new --as tmp            # quick-create from a configured source
+uv run b new --as tmp --dry-run  # preview the plan, no changes
 uv run b completion bash > ~/.local/share/bash-completion/completions/b
 uv run b completion zsh > ~/.zfunc/_b
 uv run b completion fish > ~/.config/fish/completions/b.fish
@@ -176,8 +176,9 @@ uv run b fix-worktrees --apply    # audit + repair pointers
 
 The worktree shortcut for `b new <input>` only fires when `<input>` is
 a **bare token** (no `/`, no `\`). A trailing slash or any path-shaped
-input is the user's explicit "this is a folder" hint and always routes
-to a local move instead — see [`b new` input shapes](#b-new-input-shapes).
+input is the user's explicit "this is a folder" hint and never makes a
+worktree: an existing folder is moved in, a relative path that does not
+exist gives an empty project - see [`b new` input shapes](#b-new-input-shapes).
 
 ## Health
 
@@ -247,7 +248,7 @@ all `cd` your existing shell — no sub-shell, no
 `getcwd: cannot access parent directories` errors on the next prompt.
 
 If you don't install the wrapper, the previous sub-shell behavior is
-still the fallback, plus a one-line stderr hint pointing at
+still the fallback, plus a stderr hint pointing at
 `b shell-init`. Set `HOMEBASE_QUIET_FALLBACK=1` to silence that hint
 when you've made an informed decision to keep the sub-shell.
 
@@ -277,7 +278,7 @@ uv run ruff check --fix src/homebase/ tests/  # auto-fix imports/order
 
 ```sh
 uv sync                       # install with dev extras
-uv run python -m homebase status
+uv run python -m homebase ls
 ```
 
 ## Debugging a slow start
@@ -299,7 +300,7 @@ b --startup-trace /tmp/b.log # or a path of your own
     +  1.243s  (+0.007s)  config loaded
     +  1.304s  (+0.025s)  cache rows read       <- sqlite, waits for the owner's lock
     +  1.400s  (+0.007s)  tmux/herdr context registered
-    +  1.411s  (+0.011s)  table + side built
+    +  1.411s  (+0.011s)  side built
     +  1.503s  (+0.080s)  ui first paint        <- TUI on screen
     +  1.557s  (+0.011s)  after paint: pane probe
     +  1.603s  (+0.046s)  ui settled
@@ -317,7 +318,7 @@ daemon, a nested `b`) inherits the trace, and other tools can append their own
 `    +  1.234s  label` lines to the same log to get one timeline for the whole chain.
 
 `b --debug-timers` is the other half: it records timings of instrumented operations
-(tmux/herdr focus, open-with-mode) to `<base>/.homebase/debug-timers.jsonl`.
+(opening a project in tmux from outside tmux, terminal focus) to `<base>/.homebase/debug-timers.jsonl`.
 
 ## Cache owner and daemon
 
@@ -353,11 +354,12 @@ is logged, which shows how often the cache really went cold.
 
 Homebase runtime state/config files live in `<base>/.homebase/`.
 
-- `config.yaml`: global runtime config (`properties`, `create_templates`, filters, hotkeys, open-mode, etc.)
+- `config.yaml`: global runtime config (`properties`, `new.sources`, `filters`, `favorites`, `open_mode`, etc.)
 - `ui-state.json`: view, sort, query, open tabs and cursor position of the TUI
 - `cache.sqlite3`: primary sqlite cache for rows/opened timestamps/reconcile state, plus each packed archive's metadata so new processes skip unpacking
 - `runtime/daemon.json`: `b daemon` heartbeat; `runtime/daemon.lock` keeps it single-instance
 - `runtime/cache-owner.lock`: held by the process that owns background cache work (pid and role inside)
+- `runtime/raycast.json`: project list for the Raycast extension, kept fresh by `b daemon`
 - `runtime/clients/<pid>.json`: one per running `b` TUI, listed by `b daemon`
 - `benchmark.yaml`: benchmark run history written by `b benchmark run`
 - `test.yaml`: synthetic test-suite history written by `b test`
@@ -381,15 +383,16 @@ src/homebase/
 ├── config/      # global config, prefs, property defs, open_mode
 ├── archive/     # tar pack/unpack, move, restore
 ├── cache/       # sqlite cache, reconcile usage, queue
-├── metadata/    # .base.yml read/write, property detection, tag index
+├── metadata/    # .base.yaml read/write, property detection
 ├── tmux/        # tmux core / commands / flow
 ├── herdr/       # herdr socket client / panes / open modes
 ├── filter/      # filter engine + tag index
+├── notes/       # markdown note-edit primitives
+├── hooks/       # hook config, runtime, loader, bundled hooks
 ├── workspace/   # discovery, project rows, benchmark, regression
 ├── commands/    # CLI command handlers
 └── ui/          # textual TUI (app, runtime, widgets, context, …)
-    ├── screens/   modal screens (actions, basic, choices, filter_*,
-    │              multi, panes, restore, new_project, tag_plan)
+    ├── screens/   modal screens
     ├── table/     project table + nav + view state
     ├── side/      side panel content + tabs + settings
     ├── sync/      cache refresh, reconcile, git refresh, pane probe
@@ -398,8 +401,9 @@ src/homebase/
 ```
 
 Layering rule (imports go inward only): `core/` ⇽ nothing; `config/`
-⇽ `core/`; `cache/`, `metadata/`, `archive/`, `tmux/`, `herdr/`, `filter/` ⇽
-`core/`, `config/`; `workspace/`, `commands/` ⇽ those; `ui/` ⇽
+⇽ `core/`; `notes/` ⇽ `core/`; `cache/`, `metadata/`, `archive/`, `tmux/`,
+`herdr/`, `filter/` ⇽ `core/`, `config/`; `hooks/` ⇽ those two and `metadata/`;
+`workspace/`, `commands/` ⇽ those; `ui/` ⇽
 everything; `cli/` ⇽ everything.
 
 See `AGENTS.md` for the full architecture rules and conventions.
@@ -420,17 +424,21 @@ Most used top-level sections:
 - `archive`
 - `filters`
 - `properties`
+- `tag_rules`
 - `cache_profile`
-- `create_templates`
+- `new`
 - `open_mode`
+- `tmux_focus`
 - `notes`
 - `reconcile`
-- `table_behavior`
-- `table_columns`
+- `table`
+- `files_view`
+- `suffixes`
+- `wip`
 - `actions`
-- `hotbar`
-- `keys`
-- `new_project`
+- `favorites`
+- `raycast`
+- `hooks`
 - `state`
 
 ### Open Mode
@@ -514,8 +522,8 @@ The replaced file is kept as `herdr-layout.prev.json`.
 
 #### macOS: faster window activation (optional)
 
-When `b open`/`b cd` runs outside tmux on macOS, after switching to the
-right tmux window it also has to bring the terminal app itself to the
+When `b open` or Enter in the TUI uses a tmux profile from outside tmux on
+macOS, after switching to the right tmux window it also has to bring the terminal app itself to the
 front. By default this goes through `osascript` (AppleScript), which
 works everywhere but pays a real, measurable cost (process spawn +
 AppleScript compile) every time.
@@ -533,7 +541,10 @@ b setup
 ```
 
 `b setup` reports whether it's installed and, if not, will install it
-when selected (it's opt-in — not selected by default). It runs:
+when selected (it's opt-in - not selected by default). It reinstalls `b`
+the way it was installed with the package added, so it survives upgrades;
+`b setup` shows the exact command. Only for an unknown install method it
+runs:
 
 ```sh
 uv pip install --python <the exact interpreter b runs on> pyobjc-framework-Cocoa
@@ -541,7 +552,7 @@ uv pip install --python <the exact interpreter b runs on> pyobjc-framework-Cocoa
 
 This installs straight into the same venv `b` itself runs from — never
 system-wide, no `--system` flag. If you're working from a checkout of
-this repo (the common case), the equivalent manual command is simply:
+this repo with `uv run b`, the equivalent manual command is simply:
 
 ```sh
 cd /path/to/homebase  # wherever this repo lives
@@ -572,19 +583,16 @@ Example:
 properties:
   GIT:
     label: Git
-    key: git
     dir-exists: [.git]
 
   ACT:
     label: open pane
-    key: act
     cache_ttl_s: 3
     queries:
       - type: open_panes
 
   EDT:
     label: editor active for project
-    key: edt
     cache_ttl_s: 8
     queries:
       - type: editor_commands
@@ -607,7 +615,7 @@ Query types currently supported:
 
 ### Full Config Example
 
-`<base>/.homebase/config.yaml` example with all supported top-level areas:
+`<base>/.homebase/config.yaml` example with the most used top-level areas:
 
 For a maintained kitchen-sink version you can copy from:
 
@@ -631,13 +639,11 @@ filters:
 properties:
   GIT:
     label: Git repo
-    key: git
     color: "#87afff"
     dir-exists: [.git]
 
   ACT:
     label: active pane
-    key: act
     color: "#ffb86c"
     cache_ttl_s: 3
     queries:
@@ -645,7 +651,6 @@ properties:
 
   EDT:
     label: editor active
-    key: edt
     color: "#7fd1ae"
     queries:
       - type: tmux_editor_commands
@@ -653,7 +658,6 @@ properties:
 
   RECENT:
     label: recent in sqlite
-    key: recent
     color: "#c7a8ff"
     queries:
       - type: sqlite_recent_paths
@@ -688,7 +692,7 @@ new:
     py:
       parent: empty
       template: python
-      cd: true
+      open: true
       tags: [python]
 
 # Open behavior profile.
@@ -708,41 +712,35 @@ notes:
 # Reconcile tuning
 reconcile:
   active:
-    update_batch_size: 12
+    batch_size: 12
   archive:
-    update_batch_size: 8
+    batch_size: 8
 
 # UI table behavior/settings
-table_behavior:
-  pin_wip_top: false
-  side_width_pct: 33
+table:
+  behavior:
+    pin_wip_top: false
+    side_width_pct: 33
+  columns:
+    active:
+      - { id: name, width: 28, enabled: true }
+      - { id: git, width: 14, enabled: true }
+    archive:
+      - { id: name, width: 28, enabled: true }
+      - { id: archived_at, width: 14, enabled: true }
 
-table_columns:
-  active:
-    - id: name
-      width: 28
-      enabled: true
-    - id: branch
-      width: 14
-      enabled: true
-  archive:
-    - id: name
-      width: 28
-      enabled: true
-    - id: archived
-      width: 14
-      enabled: true
-
-# WIP symbol map override
-wip_open_symbol_map:
-  "©": 1
-  "™": 2
+# WIP symbols: what the terminal sends for the hotkey of each WIP slot
+wip:
+  hotkeys:
+    1: "©"
+    2: "™"
 
 # Additional suffixes and file-view excludes
 suffixes: [tmp, fork]
-file_view_exclude_patterns:
-  - "*.min.js"
-  - "node_modules/**"
+files_view:
+  exclude_patterns:
+    - "*.min.js"
+    - "node_modules/**"
 
 # Actions + bindings
 actions:
@@ -757,20 +755,11 @@ actions:
     scope: target
     op: add_log
 
-hotbar:
-  - open_selected
-  - add_log_to_note
-
-keys:
-  'alt+v': open_item_in_codium
-
-# New-project defaults used by wizard
-new_project:
-  name_options: []
-  template: null
-  post_commands: []
-  tags: []
-  after_create: open
+# Hotbar slots and hotkeys
+favorites:
+  - { target: open_selected, favorite: true }
+  - { target: add_log_to_note, favorite: true }
+  - { target: open_item_in_codium, hotkey: alt+v }
 
 # UI state on the first start (optional); after that see ui-state.json
 state:
@@ -791,7 +780,7 @@ b new                                # interactive TUI
 b new <input>                        # bare-name / path / URL — auto-detected
 b new <input> <name>                 # explicit folder name override
 b new --as <child-key>               # use a configured child source
-b new --empty | --local | --git | --download | --downloaded
+b new --empty | --local | --git | --download | --downloaded | --worktree
                                      # force a built-in source
 ```
 
@@ -800,10 +789,10 @@ Built-in sources (auto-detected from `<input>`):
 | Source       | Detected from                       | Action                                              |
 |--------------|-------------------------------------|-----------------------------------------------------|
 | `empty`      | bare token (`myproj`)               | mkdir + marker                                      |
-| `local`      | path (`./x`, `/abs`, `~/x`, `x/`)   | move existing dir into base                         |
-| `worktree`   | bare token while cwd is inside `<base>/<proj>/repo/` (proj has `.git`) | `git worktree add` of that repo |
+| `local`      | existing path (`./x`, `/abs`, `~/x`, `x/`) | move existing dir into base                         |
+| `worktree`   | bare token while cwd is anywhere inside `<base>/<proj>/` and the project has a git repo | `git worktree add` of that repo |
 | `git`        | URL with `.git` / SSH / forge adapter says clone | `git clone` into `<name>/repo/`           |
-| `download`   | URL the forge adapter recognises as a file (github blob, gitlab/gitea raw, …) | fetch file into `<name>/`        |
+| `download`   | file URL on a known forge (github blob, gitlab/gitea raw, ...) or any other non-git URL | fetch file into `<name>/`        |
 | `downloaded` | only via `--downloaded` flag        | interactively pick a recent file from `~/Downloads` |
 
 ### `b new` input shapes
@@ -827,11 +816,12 @@ the worktree shortcut.
 
 Override the auto-detect with `--as <source>` or one of the explicit
 flags (`--empty`, `--local`, `--git`, `--download`, `--downloaded`,
-`--as worktree --from <parent>`).
+`--worktree --from <parent>`).
 
 Full option reference (all of these can be set per-source under
 `new.sources.<key>` in the config **and** overridden on the CLI as
-`--<key>` / `--no-<key>`): see
+`--<key>`; `--no-<key>` exists for `tmp`, `timestamp`, `open` and
+`confirm`): see
 [`docs/kitchen-sink-config.md`](docs/kitchen-sink-config.md) — the
 `new:` block there documents every option inline with examples for
 ts-name, alpha-name, archive, post-commands, child inheritance, etc.
@@ -843,16 +833,16 @@ Short option list (one line each):
 - `ts-name` / `--ts-name` — when no name is given, use `YYYYMMDD-HHMMSS`.
 - `alpha-name` / `--alpha-name` — when no name is given, pick the next
   free `a`, `b`, …, `aa`, `ab`, …
-- `open` / `--open` (alias: `cd` / `--cd`) — spawn a shell in the new
+- `open` / `--open` (CLI alias: `--cd`) - spawn a shell in the new
   project on success. Default: true. Pass `--no-open` to stay where
   you were.
 - `confirm` / `--confirm` — print plan + ask before applying.
 - `archive` / `--archive` — land under `_archive/<year>/<date>_<name>/`.
 - `tags` / `--tag <t>` (repeatable) — initial tags written to `.base.yaml`.
 - `template` / `--template <key>` — copier template under
-  `<base>/.copier/<key>/`.
-- `post` / `--post <cmd>` (repeatable) — shell commands run in the
-  project dir after creation.
+  `<base>/.copier/<key>/` (`empty` source only).
+- `post` / `--post <cmd>` (repeatable) - shell commands shown in the plan
+  (`--dry-run`, `--confirm`); not run yet.
 
 Examples:
 
@@ -873,11 +863,12 @@ b new myproj --archive                        # lands under _archive/…
 
 ## Advanced: Actions and Bindings
 
-Actions are configured in `<base>/.homebase/config.yaml` with three sections:
+Actions are configured in `<base>/.homebase/config.yaml` with two sections:
 
 - `actions`: definitions (built-in overrides and custom actions)
-- `hotbar`: ordered target actions for Enter-dispatch cycling (`ctrl+@`)
-- `keys`: fixed key bindings to action ids
+- `favorites`: ordered list of `target` (action id or `tab.*`), each with
+  `favorite: true` (hotbar slot, cycle with `ctrl+@`, run with Enter),
+  `hotkey`, or both
 
 Minimal example:
 
@@ -922,24 +913,23 @@ actions:
     scope: target
     op: add_log
 
-hotbar:
-  - open_selected
-  - notes_create
-  - { action: open_item_in_codium, label: codium }
-
-keys:
-  'f5': open_item_in_codium
-  'ctrl+alt+r': refresh_cache
-  'ctrl+l': tab.info.events
+favorites:
+  - { target: open_selected, favorite: true }
+  - { target: notes_create, favorite: true }
+  - { target: open_item_in_codium, favorite: true, label: codium, hotkey: f5 }
+  - { target: refresh_cache, hotkey: ctrl+alt+r }
+  - { target: tab.info.events, hotkey: ctrl+alt+l }
 ```
 
 Behavior notes:
 
-- `scope`: `target` | `workspace` | `tab`
+- `scope`: `target` | `workspace` (`tab` is only for the built-in `tab.*` actions)
 - `multi`: `joined` (one run with list vars like `paths_q`) or `per_row` (one run per selected row with `path_q`)
 - `_q` variables are shell-quoted and should be used in `command`/`list`
 - `kind: filepicker` collects candidates per selected row, merges, then executes once on selected candidate
-- only `scope: target` actions are allowed in `hotbar`
+- only `scope: target` favorites show on the hotbar; the others show in the Favorites list
+- without a `label`, `open_selected` shows where the open mode opens: `Open (herdr)`,
+  `Open (tmux)` or `Open (shell)`
 - `per_row` execution order is current selection order (top to bottom)
 
 Technical reference (full schema, variable matrix, dispatch rules):
@@ -959,7 +949,7 @@ ls dist/
 Install from a built wheel:
 
 ```sh
-uv pip install dist/homebase-0.5.0-py3-none-any.whl
+uv pip install dist/homebase-*-py3-none-any.whl
 b help
 ```
 
@@ -976,7 +966,7 @@ is the single source of truth — everything else reads it at runtime,
 nothing else is hand-edited.
 
 ```sh
-b version              # "homebase 0.5.0"
+b version              # "homebase <version>"
 ```
 
 The version also shows up in the TUI under `info > global`.
@@ -1006,7 +996,6 @@ tests/              # pytest scaffold
 scripts/            # standalone maintenance scripts (e.g. release flow)
 docs/               # technical reference docs
 integrations/       # optional standalone companion projects
-TODO.md             # active follow-ups + feature backlog
 CHANGELOG.md        # per-release notes, newest first
 README.md           # this file
 AGENTS.md           # AI agent rules + project conventions

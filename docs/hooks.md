@@ -8,7 +8,8 @@ Technical reference for workspace hook dispatch.
 - Timings: `pre`, `post`
 - Sources: `bundled`, `custom`
 
-Hooks run in both TUI and CLI.
+All events fire in the TUI. The CLI fires only `new_project` (`b new`) and
+`delete` (`b rm`).
 
 ## Filesystem Layout
 
@@ -64,7 +65,7 @@ Hook entry fields:
 | `refresh_enabled` | bool | `false` | Opt-in for periodic refresh worker. Manual `b hooks refresh` ignores this |
 | `refresh_min_interval_s` | number | `60.0` | Per-(project, hook) floor for worker scheduling |
 
-Config load is strict:
+Config load is strict (enabled hooks only):
 
 - Unknown event/view -> startup error
 - Missing custom file -> startup error
@@ -133,20 +134,20 @@ Pre:
 
 Only these keys are accepted from `PreResult(mutated_change=...)`:
 
-- `rename`: `new_path`, `new_name`
+- `rename`: `new_path`
 - `tag_change`: `plan`
-- `new_project`: `initial_tags`, `template`, `post_commands`, `after_create`
+- `new_project`: `initial_tags`, `template`, `post_commands` (currently not run), `after_create` (TUI only)
 - `delete`: none
 
-Disallowed keys are ignored and logged as warnings.
+Disallowed keys are ignored with a warning toast (TUI) or a stderr line (CLI).
 
 ## Event Payload Shapes
 
 Implemented `change` payload keys used by trigger paths:
 
 - `rename`: `old_path`, `new_path`, `old_name`, `new_name` (+ note fields used by bundled `notes_rename`)
-- `tag_change`: `plan`, `per_target`
-- `new_project`: `created_path`, `source`, `template`, `initial_tags`, `post_commands`, `after_create`, `inputs`, `plan`
+- `tag_change`: `plan`, `per_target` (post only)
+- `new_project`: `created_path` (post only), `source`, `template`, `initial_tags`, `post_commands`, `after_create`, `inputs`, `plan` (post only, `{}` in the CLI)
 - `delete`: `removed_paths`, `removed_snapshots`
 
 ## Bundled Hooks
@@ -166,7 +167,7 @@ move; falls back to a plain `Path.rename` if no command is configured.
 |---|---|---|---|
 | _(none)_ | | | Reads global `notes:` config; no per-hook keys |
 
-Defaults to `enabled: true`.
+Off until listed in config; a listed entry is on unless `enabled: false`.
 
 ### `post/rename/tag_symlink_sync`<br>`post/tag_change/tag_symlink_sync`<br>`post/new_project/tag_symlink_sync`<br>`post/delete/tag_symlink_sync`
 
@@ -177,7 +178,7 @@ Rebuilds the `_tags/` symlink index in the workspace base so that
 |---|---|---|---|
 | _(none)_ | | | Re-runs `sync_tag_symlinks(base_dir)` |
 
-Defaults to `enabled: true` on all four events. Failures surface via
+Off until listed in config; a listed entry is on unless `enabled: false`. Failures surface via
 `ctx.notify(...)` with `warn` level.
 
 ### `post/rename/notify`<br>`post/tag_change/notify`<br>`post/new_project/notify`<br>`post/delete/notify`
@@ -189,7 +190,7 @@ as a copy-paste starting point for custom hooks.
 |---|---|---|---|
 | `level` | `info`/`warn`/`error` | `info` | Severity passed to `ctx.notify(...)` |
 
-Defaults to `enabled: false`. Per event, the toast text is:
+Off until listed in config; a listed entry is on unless `enabled: false`. Per event, the toast text is:
 
 - `rename`: `renamed: <old_name> -> <new_name>`
 - `tag_change`: `tags on N project(s): +added -removed`
@@ -210,8 +211,9 @@ prunes orphan symlinks whose source vanished (driven by
 | `dry_run` | bool | `false` | Preview without making changes |
 
 Common entry fields most useful here: `refresh_enabled`,
-`refresh_min_interval_s` (see "Refresh" below). Defaults to
-`enabled: false`.
+`refresh_min_interval_s` (see "Refresh" below).
+
+Off until listed in config; a listed entry is on unless `enabled: false`.
 
 Safety mechanisms (always on):
 
@@ -232,7 +234,7 @@ operation if the user declines.
 |---|---|---|---|
 | `require_confirm` | bool | `true` | When `false`, the hook is a no-op |
 
-Defaults to `enabled: false`.
+Off until listed in config; a listed entry is on unless `enabled: false`.
 
 ## Refresh
 
@@ -262,17 +264,18 @@ def refresh(ctx: HookContext) -> None: ...    # optional
 | Event | `change` |
 |---|---|
 | `tag_change` | `{"per_target": {path: {"current_tags": [...]}}}` |
-| others | not refreshable in v1 |
+| others | `{}` |
 
 ### Trigger surfaces
 
 - **CLI:** `b hooks refresh [--all] [--project PATH] [--tag TAG] [--filter EXPR] [--hook NAME] [--event EVENT] [--archived] [--dry-run]`
-  Selectors compose AND-across-types, OR-within-type. Manual triggers
-  ignore `refresh_enabled` and run any spec exposing `refresh`.
+  Selectors combine with AND. Repeated `--project`, `--hook` or `--event`
+  are OR; repeated `--tag` must all match. Manual triggers ignore
+  `refresh_enabled` and run any enabled hook with `refresh`.
 - **TUI actions:**
   - `hooks_refresh` (target scope) — refresh for selected row(s).
-  - `hooks_refresh_view` (workspace scope) — refresh for all rows
-    in the current view.
+  - `hooks_refresh_view` (workspace scope) — refresh for all active
+    or archived projects, also filtered-out ones.
 - **Periodic worker:** tick every `UI_TICK_HOOK_REFRESH_S` seconds.
   Only fires for specs with `refresh_enabled: true`, honoring
   per-spec `refresh_min_interval_s` floor per `(project, hook)`. Sees
@@ -305,6 +308,5 @@ hooks_refresh:
   enabled: false                       # default off; opt-in
   worker:
     batch_size: 4
-    jitter_pct: 15
     skip_when_busy: true
 ```

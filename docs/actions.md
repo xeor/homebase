@@ -1,12 +1,11 @@
-# Actions, Hotbar, Keys (Reference)
+# Actions and Favorites (Reference)
 
 Technical reference for `<base>/.homebase/config.yaml` action dispatch.
 
 ## Model
 
 - `actions`: map `action_id -> action_def`.
-- `hotbar`: ordered target-scope actions; active entry controls Enter on row.
-- `keys`: key chord map for direct action dispatch.
+- `favorites`: ordered hotbar entries and hotkeys; the active hotbar entry controls Enter on row.
 
 Built-ins come from code (`BUILTIN_ACTIONS`) plus tab auto-registration
 (`tab.<top>` / `tab.<top>.<child>`).
@@ -18,7 +17,6 @@ Allowed on all actions:
 | Field | Type | Meaning |
 |---|---|---|
 | `label` | str | Display label |
-| `confirm` | bool/str | Custom actions: `true`/`false`/string. Built-ins: string only |
 | `raycast` | bool/map | Opt into Raycast Cmd-K actions. `true` or `{ enabled: true, title: "..." }` |
 
 Custom-only fields:
@@ -26,9 +24,8 @@ Custom-only fields:
 | Field | Type | Meaning |
 |---|---|---|
 | `kind` | `shell`/`filepicker`/`note` | Required for custom action |
-| `scope` | `target`/`workspace`/`tab` | Default `target` |
+| `scope` | `target`/`workspace` | Default `target` |
 | `multi` | `joined`/`per_row` | `shell` dispatch mode |
-| `hidden` | bool | Hide from picker |
 | `view_scope` | list[str] | `active`/`archive` filter |
 
 Kind-specific requirements:
@@ -63,16 +60,16 @@ Always available:
 | `base_dir` | Absolute base workspace path. | `/Users/alex/base` |
 | `base_dir_q` | Quoted `base_dir` for shell command use. | `'/Users/alex/base'` |
 | `base_name` | Basename of `base_dir`. | `base` |
-| `archive_dir` | Absolute archive path. | `/Users/alex/base/.archive` |
-| `archive_dir_q` | Quoted `archive_dir`. | `'/Users/alex/base/.archive'` |
+| `archive_dir` | Absolute archive path. | `/Users/alex/base/_archive` |
+| `archive_dir_q` | Quoted `archive_dir`. | `'/Users/alex/base/_archive'` |
 | `active_count` | Number of active (non-archived) rows. | `12` |
 | `archive_count` | Number of archived rows. | `42` |
-| `wip_count` | Number of rows tagged/flagged as wip. | `3` |
+| `wip_count` | Number of rows with the wip flag. | `3` |
 | `count` | Number of currently selected rows. | `2` |
 | `view` | Current table view. | `active` |
-| `filter` | Current filter expression text. | `#wip and branch=main` |
-| `filter_q` | Quoted filter expression. | `'#wip and branch=main'` |
-| `now` | Local datetime string. | `2026-05-10 14:21:33` |
+| `filter` | Current filter expression text. | `#cli !git` |
+| `filter_q` | Quoted filter expression. | `'#cli !git'` |
+| `now` | Local datetime string. | `2026-05-10T14:21:33` |
 | `now_iso` | ISO datetime string. | `2026-05-10T14:21:33+02:00` |
 | `now_ts` | Unix timestamp integer string. | `1778415693` |
 | `today` | Local date string. | `2026-05-10` |
@@ -92,33 +89,33 @@ Per-row family (`multi: per_row`, filepicker `list`):
 | `name_q` | Quoted `name`. | `'homebase'` |
 | `parent_path` | Parent directory absolute path. | `/Users/alex/base` |
 | `parent_path_q` | Quoted `parent_path`. | `'/Users/alex/base'` |
-| `branch` | Git branch if repo is detected. | `main` |
+| `branch` | Git branch, `-` if no repo. | `main` |
 | `branch_q` | Quoted `branch`. | `'main'` |
-| `dirty` | Git dirty state flag (`true`/`false`). | `false` |
+| `dirty` | `*` when dirty, else empty. | `*` |
 | `description` | `.base.yaml` description value. | `Terminal workspace manager` |
 | `description_q` | Quoted `description`. | `'Terminal workspace manager'` |
 | `tags` | Comma-separated tags list. | `cli,python` |
 | `tags_space` | Space-separated tags list. | `cli python` |
 | `tags_space_q` | Quoted space-separated tags. | `'cli python'` |
-| `properties` | Comma-separated active property tokens. | `GIT,EDT` |
+| `properties` | Comma-separated active property tokens. | `git,edt` |
 | `suffix` | Row suffix (if present). | `tmp` |
-| `wip` | WIP flag (`true`/`false`). | `true` |
-| `archived` | Archived flag (`true`/`false`). | `false` |
-| `packed` | Packed archive flag (`true`/`false`). | `false` |
-| `created` | Local created datetime string. | `2026-05-01 10:11:12` |
+| `wip` | WIP flag (`1`/`0`). | `1` |
+| `archived` | Archived flag (`1`/`0`). | `0` |
+| `packed` | Packed archive flag (`1`/`0`). | `0` |
+| `created` | Local created date string. | `2026-05-01` |
 | `created_iso` | ISO created datetime string. | `2026-05-01T10:11:12+02:00` |
 | `created_ts` | Unix timestamp for created datetime. | `1777623072` |
-| `modified` | Local last-modified datetime string. | `2026-05-10 13:00:00` |
+| `modified` | Local last-modified date string. | `2026-05-10` |
 | `modified_iso` | ISO last-modified datetime string. | `2026-05-10T13:00:00+02:00` |
 | `modified_ts` | Unix timestamp for last-modified datetime. | `1778410800` |
-| `active` | Local last-opened datetime string. | `2026-05-10 09:12:01` |
+| `active` | Local last-opened date string. | `2026-05-10` |
 | `active_iso` | ISO last-opened datetime string. | `2026-05-10T09:12:01+02:00` |
 | `active_ts` | Unix timestamp for last-opened datetime. | `1778397121` |
-| `archived_at` | Local archived-at datetime string (or empty). | `` |
+| `archived_at` | Local archived-at date string (or empty). | `` |
 | `archived_at_iso` | ISO archived-at datetime string (or empty). | `` |
-| `archived_at_ts` | Unix timestamp for archived-at datetime (or empty). | `` |
+| `archived_at_ts` | Unix timestamp for archived-at datetime (`0` if not archived). | `0` |
 | `size_bytes` | Total directory size in bytes. | `528482` |
-| `size_human` | Human-readable directory size. | `516K` |
+| `size_human` | Human-readable directory size. | `516.1KB` |
 | `note_path` | Resolved note path for row. | `/Users/alex/base/homebase/NOTES.md` |
 | `note_path_q` | Quoted `note_path`. | `'/Users/alex/base/homebase/NOTES.md'` |
 
@@ -196,36 +193,41 @@ Supported Raycast actions:
 Notes are contextual. Missing note file exposes `notes_create` if enabled;
 existing note file exposes `notes_open` if enabled.
 
-## Hotbar and Keys
-
-Hotbar:
-
-- Entries: `"action_id"` or `{ action: ..., label: ... }`
-- Only `scope: target` actions allowed.
-- Optional per-slot `label` override.
-- Optional per-slot `style` rules:
+## Favorites (hotbar and hotkeys)
 
 ```yaml
-hotbar:
-  - action: add_log_to_note
+favorites:
+  - target: add_log_to_note
+    favorite: true
     label: Log
     style:
       - bg_color: "#ffaaaa"
         when: "!rm"
+  - target: refresh_cache
+    hotkey: ctrl+alt+r
 ```
 
-- `when` uses the same query/filter language as the main query input.
-- Rules are evaluated against the currently selected row.
-- `bg_color` must be `#RRGGBB`.
-- `fg_color` must be `#RRGGBB`.
-- `bold`, `underline`, `italic` are supported.
-- If multiple rules match, the last matching rule wins.
+- `target`: action id. Required.
+- `favorite: true`: show it. Only target-scope favorites show on the hotbar;
+  others show in the Favorites list.
+- `hotkey`: bind a key. Keys are unique. Built-in and reserved keys are
+  rejected (`b help hotkeys`).
+- `label`: optional. Without it `open_selected` follows the open mode, e.g.
+  `Open (herdr)`.
+- `style`: optional rules:
+  - `when` uses the same query/filter language as the main query input.
+  - Rules are evaluated against the currently selected row.
+  - `bg_color` must be `#RRGGBB`.
+  - `fg_color` must be `#RRGGBB`.
+  - `bold`, `underline`, `italic` are supported.
+  - If multiple rules match, the last matching rule wins.
 
 Use-cases:
 
 ```yaml
-hotbar:
-  - action: add_log_to_note
+favorites:
+  - target: add_log_to_note
+    favorite: true
     label: Log
     style:
       - bg_color: "#ffaaaa"
@@ -233,14 +235,15 @@ hotbar:
         bold: true
         when: "!rm"
 
-  - action: open_selected
-    label: open (tmux)
+  - target: open_selected
+    favorite: true
     style:
       - bg_color: "#c8f7db"
         fg_color: "#10331f"
         when: "!tmx"
 
-  - action: review_meta
+  - target: review_meta
+    favorite: true
     label: review meta
     style:
       - bg_color: "#ffe2e2"
@@ -249,7 +252,8 @@ hotbar:
         underline: true
         when: "!e"
 
-  - action: archive
+  - target: archive
+    favorite: true
     style:
       - bg_color: "#fff2cf"
         fg_color: "#5e4300"
@@ -265,12 +269,7 @@ hotbar:
 - `!rm` means property `rm` is present (not negation).
 - `#tag` matches tag.
 - `.tmp` matches suffix.
-- full expressions are valid (`#wip OR !e`, `(!rm AND #docs)`).
-
-Keys:
-
-- Entries: `'f5': action_id` or `'f5': { action: ..., label: ... }`
-- Keys are unique.
+- full expressions are valid (`#wip OR !e`, `(!rm #docs)`).
 
 ## Tab Actions
 
@@ -279,9 +278,9 @@ Auto-registered:
 - `tab.selected`, `tab.info`, `tab.settings`
 - `tab.selected.overview`, `tab.info.events`, ...
 
-`tab.*` actions dispatch side-panel navigation and are not hotbar-eligible.
+`tab.*` actions dispatch side-panel navigation and show in the Favorites list, not on the hotbar.
 
 ## Discoverability
 
-- CLI: `b help actions [--source builtin|config|overridden] [--bound bound|unbound] [--view active|archive] [--show-defaults]`
-- TUI: `Info > Stats` shows live context variable resolution.
+- CLI: `b help actions [--source builtin|config|overridden] [--bound bound|unbound] [--view active|archive]`
+- TUI: `Info > Stats and context` shows live context variable resolution.

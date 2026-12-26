@@ -15,7 +15,7 @@ This is a copy/paste-oriented, heavily commented example for
 
 # Archive behavior and date interpretation.
 archive:
-  # IANA timezone used for archive date parsing/formatting.
+  # Shown in settings only; archive dates use Europe/Oslo.
   timezone: Europe/Oslo
 
 # Saved and named filter expressions used by the query bar.
@@ -26,7 +26,7 @@ filters:
     - ":modified=@-7d"
   named:
     hot: "#cli OR #api"
-    stale: ":modified<=@-60d"
+    stale: "-:modified=@-60d"
 
 # Raycast integration settings.
 raycast:
@@ -45,32 +45,39 @@ raycast:
 properties:
   GIT:
     label: Git repo
-    key: git
     color: "#86b8ff"
     # Detector: project contains .git directory (regular clone).
     dir-exists: [.git]
 
   WT:
     label: Git worktree
-    key: wt
     color: "#8d84c6"
     # Detector: project's .git is a file (worktree pointer), not a
-    # directory. file-exists catches worktree rows that the built-in
-    # GIT property (dir-exists) misses.
+    # directory. file-exists catches worktree rows that the GIT
+    # property above (dir-exists) misses.
     file-exists: [.git]
 
   ANYGIT:
     label: Git repo or worktree
-    key: anygit
     color: "#7dd3a7"
     # Detector: matches either form — regular clone or worktree.
-    # Detectors OR together within a property; path-exists is the
-    # cleanest single-line form.
+    # Use one detector type per property; its entries OR together.
     path-exists: [.git]
+
+  TMX:
+    label: Open pane
+    queries: [{ type: open_panes }]
+
+  NOTES:
+    label: Has NOTES.md
+    file-exists: [NOTES.md]
+
+  README:
+    label: Has README.md
+    file-exists: [README.md]
 
   EDT:
     label: editor active
-    key: edt
     color: "#7dd3a7"
     # Cache this property for 8 seconds.
     cache_ttl_s: 8
@@ -82,7 +89,6 @@ properties:
 
   RECENT:
     label: opened recently in sqlite
-    key: recent
     color: "#f4b183"
     queries:
       # Detector: inspect editor sqlite activity table.
@@ -164,7 +170,8 @@ tag_rules:
   - tags: [meta]
     group_only: true
 
-# Cache/reconcile strategy profile.
+# Cache/reconcile strategy profile. Used only where a property or
+# reconcile view sets `cache_profile: pri-2`.
 cache_profile:
   all:
     pri-2:
@@ -182,43 +189,44 @@ cache_profile:
 # So a child can flip any value its parent set, and the CLI flag
 # always wins last.
 #
-# Built-in source keys: empty, local, git, download, downloaded.
+# Built-in source keys: empty, local, git, download, downloaded,
+# worktree.
 # A custom child source uses any key it wants and MUST declare
 # `parent: <key>` (built-in or another child).
 #
 # ┌─── OPTIONS (top-level keys under a source, also overridable on
-# │    the CLI as `--<key>` / `--no-<key>` for booleans):
+# │    the CLI as `--<key>`; `--no-<key>` only for tmp, timestamp,
+# │    open, cd and confirm; tags use `--tag`):
 # │
 # │  tmp:         bool   — append ".tmp" suffix to the folder name.
 # │  timestamp:   bool   — prepend "YYYY-MM-DD_" to the folder name.
 # │  ts-name:     bool   — when no name is given, use the current
-# │                        UTC timestamp (`YYYYMMDD-HHMMSS`) as the
+# │                        local timestamp (`YYYYMMDD-HHMMSS`) as the
 # │                        name. Combine with `tmp` / `timestamp`
 # │                        for further decoration.
 # │  alpha-name:  bool   — when no name is given, pick the next free
 # │                        single-/double-letter name (`a`, `b`, …,
 # │                        `aa`, `ab`, …). Use this for "unique
 # │                        throwaway names" that don't collide.
-# │  open:        bool   — spawn a shell in the new project on
-# │                        success. Default: true. `cd` is an alias.
-# │  cd:          bool   — alias for `open`. Same semantics.
+# │  open:        bool   — open the new project on success. Default:
+# │                        true. `--cd` / `--no-cd` are CLI aliases.
 # │  confirm:     bool   — print a plan and ask before applying.
 # │                        Default: false (except `downloaded`).
 # │  archive:     bool   — land the project under
 # │                        `_archive/<year>/<date>_<name>/` instead
 # │                        of the active workspace.
 # │  tags:        [str]  — initial tags applied to the project.
-# │                        Child entries are merged with parent tags.
+# │                        Child tags replace parent tags; `--tag`
+# │                        adds to them.
 # │  template:    str    — key of a copier template under
-# │                        `<base>/.copier/<key>/`. Empty = no
-# │                        template.
-# │  post:        [str]  — shell commands run inside the new project
-# │                        after creation, in order.
+# │                        `<base>/.copier/<key>/`. Only applied by
+# │                        `empty` and its children.
+# │  post:        [str]  — shell commands. Currently not run.
 # │
 # └─── STRUCTURAL CONFIG (`config:` sub-block, NOT CLI-overridable):
 #
-#      Per-source structural knobs. Inherited via deep merge from the
-#      parent. Only the keys a given source class understands are
+#      Per-source structural knobs. Inherited per key; a child key
+#      replaces the parent key. Only the keys a given source class understands are
 #      meaningful — the rest are silently ignored.
 #
 #      git.config.hosts          host → forge-adapter key
@@ -236,18 +244,18 @@ new:
     # BUILT-IN SOURCES — override their defaults.
     # ============================================================
 
-    # `b new myproj` → empty project. Already defaults to opening a
-    # shell, so this block is just here as a hook for the example.
+    # `b new myproj` → empty project. Already opens the project by
+    # default, so this block is just here as a hook for the example.
     empty:
-      cd: true
+      open: true
 
     # `b new ./some/path` → move a local directory into base.
     local:
-      cd: true
+      open: true
 
     # `b new https://github.com/...` → git clone.
     git:
-      cd: true
+      open: true
       config:
         # Map a host to the URL adapter that understands its layout.
         # Built-in adapters: github, gitlab, bitbucket, gitea,
@@ -257,8 +265,6 @@ new:
         hosts:
           git.example.com:    gitlab
           code.example.org:   gitea
-          # subpath routing — longest-prefix match wins
-          git.example.com/scm: bitbucket
 
     # `b new https://example.com/file.zip` → download a file.
     download:
@@ -281,7 +287,7 @@ new:
     # CUSTOM CHILD SOURCES — pick with `b new --as <key>`.
     # ============================================================
 
-    # `b c tmp` replacement: ts-based name + .tmp suffix.
+    # Timestamp name + .tmp suffix.
     tmp:
       parent: empty
       timestamp: true           # YYYY-MM-DD_ folder-name prefix
@@ -327,16 +333,7 @@ new:
       parent: empty
       template: python-uv
       tags: [python]
-      cd: true
-
-    # Run `uv sync` after creating any project of this type. Repeat
-    # the key to run multiple commands in order.
-    py-uv:
-      parent: empty
-      template: python-uv
-      post:
-        - uv sync
-        - git init
+      open: true
 
 # Default open behavior for UI open actions.
 open_mode:
@@ -375,8 +372,9 @@ open_mode:
 # window. The report prints the exact `tmux_focus.method` line to set.
 #
 # The `system_events` backend's first call is cold (~0.5-1s: it loads
-# Open Scripting and launches the System Events helper). The TUI warms it
-# in the background (precompiles the script, keeps System Events alive)
+# Open Scripting and launches the System Events helper). With a tmux open
+# profile and method auto or system_events, the TUI warms it in the
+# background (precompiles the script, keeps System Events alive)
 # so the first real `b open` is fast; nothing to configure. `b setup` ->
 # Debug -> "Probe macOS focus backends" times the warm-up.
 tmux_focus:
@@ -386,7 +384,7 @@ tmux_focus:
 notes:
   # Variables are rendered through action/template engine.
   # For archived rows, NAME_WITH_ARCHIVE_PREFIX resolves to
-  # _archive/YYYY-MM-DD_<project-name> (filesystem-safe, no colon).
+  # _archive/YYYY/YYYY-MM-DD_<project-name> (filesystem-safe, no colon).
   path_template: "{{ PROJECT_PATH }}/NOTES.md"
   open_command: "${EDITOR:-vi} {{ NOTE_PATH_Q }}"
   create_command: "mkdir -p \"$(dirname {{ NOTE_PATH_Q }})\" && touch {{ NOTE_PATH_Q }} && ${EDITOR:-vi} {{ NOTE_PATH_Q }}"
@@ -415,9 +413,9 @@ notes:
 # Reconcile pacing settings.
 reconcile:
   active:
-    update_batch_size: 12
+    batch_size: 12
   archive:
-    update_batch_size: 8
+    batch_size: 8
 
 # Hooks: pre/post event automation.
 #
@@ -560,7 +558,6 @@ hooks_refresh:
   enabled: false
   worker:
     batch_size: 4                   # max (project, hook) jobs per tick
-    jitter_pct: 15                  # 0-100; spread tick alignment
     skip_when_busy: true            # bail when cache/reconcile worker busy
 
 # Table behavior, columns, and date-color gradients.
@@ -625,22 +622,22 @@ table:
           365: "#f97316"
           730: "#ef4444"
 
-# Optional suffix menu and file-view excludes.
+# Suffixes offered by the Suffix action, and file-view excludes.
 suffixes: [tmp, fork, old]
-file_view_exclude_patterns:
-  - "*.min.js"
-  - "node_modules/**"
-  - ".git/**"
+files_view:
+  exclude_patterns:
+    - "*.min.js"
+    - "node_modules/**"
+    - ".git/**"
 
 # Action registry.
-# - Built-ins can override only label/confirm/raycast.
+# - Built-ins can override only label/raycast.
 # - Custom actions require kind and kind-specific fields.
 actions:
   # Built-in override.
   archive: { label: Archive }
   delete:
     label: Delete forever
-    confirm: "Drop {{ count }} project(s) under {{ base_dir }}?"
   notes_create:
     raycast: true
   notes_open:
@@ -708,14 +705,13 @@ actions:
     scope: target
     op: add_log
 
-# Target-scope actions shown in hotbar.
-hotbar:
-  # String shorthand still works.
-  - open_selected
-
-  # Rich style example: green if tmux pane exists.
-  - action: open_selected
-    label: open (tmux)
+# Favorites. `favorite: true` puts a target-scope action on the hotbar;
+# `hotkey` binds a key. One entry can have both.
+favorites:
+  # Green if a tmux or herdr pane is open. Without `label` the text
+  # follows open_mode, e.g. "Open (herdr)".
+  - target: open_selected
+    favorite: true
     style:
       - bg_color: "#bff4d3"
         fg_color: "#123b25"
@@ -723,23 +719,25 @@ hotbar:
         when: "!tmx"
 
   # Notes action styled when notes file marker/property exists.
-  - action: notes_create
+  - target: notes_create
+    favorite: true
     label: Notes
     style:
       - bg_color: "#d8e9ff"
         fg_color: "#1b3558"
         underline: true
-        when: "!n"
+        when: "!notes"
 
   # Log action can react to multiple conditions.
-  - action: add_log_to_note
+  - target: add_log_to_note
+    favorite: true
     label: Log
     style:
       # Same query syntax as the query bar. Evaluated on selected row.
       - bg_color: "#ffaaaa"
         fg_color: "#3f1010"
         bold: true
-        when: "!rm"
+        when: "!readme"
       # Later rule overrides earlier fields when both match.
       - bg_color: "#ffe9b8"
         fg_color: "#5a4200"
@@ -750,19 +748,13 @@ hotbar:
         fg_color: "#34296b"
         when: ".tmp"
 
-# Key chords mapped to actions.
-keys:
-  "f5": open_item_in_editor
-  "ctrl+alt+r": refresh_cache
-  "ctrl+l": tab.info.events
-
-# New-project defaults for the interactive create flow.
-new_project:
-  name_options: []
-  template: null
-  post_commands: []
-  tags: []
-  after_create: open
+  # Key bindings. Built-in and reserved keys are rejected (`b help hotkeys`).
+  - target: open_item_in_editor
+    hotkey: f5
+  - target: refresh_cache
+    hotkey: ctrl+alt+r
+  - target: tab.info.events
+    hotkey: f6
 
 # UI state on the first start. The TUI saves its own in ui-state.json.
 state:

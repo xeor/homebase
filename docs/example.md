@@ -39,7 +39,7 @@ BASE_FOLDER=/tmp/demo b                       # TUI
 BASE_FOLDER=/tmp/demo b ls -l
 BASE_FOLDER=/tmp/demo b ls --archived
 BASE_FOLDER=/tmp/demo b tags ls
-BASE_FOLDER=/tmp/demo b ls "#wip"
+BASE_FOLDER=/tmp/demo b ls "#wip-branch"
 BASE_FOLDER=/tmp/demo b ls "##programming"
 BASE_FOLDER=/tmp/demo b ls "##compiled"
 ```
