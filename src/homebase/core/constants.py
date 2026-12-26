@@ -645,7 +645,7 @@ UI_TICK_BUSY_S = 0.12
 # last cursor move, so moving through the list stays smooth.
 UI_SIDE_DEBOUNCE_S = 0.15
 SIDE_DEBOUNCED_TABS = frozenset({"readme", "notes", "git", "files", "events"})
-UI_TICK_QUERY_FLUSH_S = 0.05
+UI_QUERY_DEBOUNCE_S = 0.05
 UI_TICK_STATE_FLUSH_S = 0.5
 UI_TICK_RECONCILE_USAGE_FLUSH_S = 5.0
 UI_TICK_PANE_PROBE_S = 0.5

@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from typing import Any, Callable
 
 from textual.widgets import Static
 
-from ...core.constants import CURSOR_BG_HEX, CURSOR_FG_HEX
+from ...core.constants import CURSOR_BG_HEX, CURSOR_FG_HEX, UI_QUERY_DEBOUNCE_S
 from ...filter.engine import STRUCTURED_TERM_RE
 from ...workspace.filter_compile import _FILTER_TOKEN_RE
 
@@ -200,15 +199,15 @@ def query_eval(
 
 def queue_query_apply(app: Any) -> None:
     app.query_apply_pending = True
-    app.query_apply_due_at = time.time() + app.query_apply_debounce_s
+    if app._query_apply_timer is not None:
+        app._query_apply_timer.stop()
+    app._query_apply_timer = app.set_timer(UI_QUERY_DEBOUNCE_S, app._apply_queued_query)
     app._refresh_search_display()
-    app._refresh_side()
 
 
-def flush_query_apply_if_due(app: Any) -> None:
+def apply_queued_query(app: Any) -> None:
+    app._query_apply_timer = None
     if not app.query_apply_pending:
-        return
-    if time.time() < app.query_apply_due_at:
         return
     app.query_apply_pending = False
     app._refresh_table()

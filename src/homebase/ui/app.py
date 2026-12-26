@@ -117,7 +117,6 @@ from ..core.constants import (
     UI_TICK_HOOK_REFRESH_S,
     UI_TICK_MICRO_RECONCILE_S,
     UI_TICK_PANE_PROBE_S,
-    UI_TICK_QUERY_FLUSH_S,
     UI_TICK_RECONCILE_USAGE_FLUSH_S,
     UI_TICK_STATE_FLUSH_S,
     UI_TICK_TMUX_CONTEXT_S,
@@ -648,8 +647,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self.query_complete_head = ""
         self.query_complete_tail = ""
         self.query_apply_pending = False
-        self.query_apply_due_at = 0.0
-        self.query_apply_debounce_s = 0.12
+        self._query_apply_timer: Timer | None = None
         self.query_last_rows_count = 0
         self.query_eval_cache: dict[
             str,
@@ -934,7 +932,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         settings_table = self.query_one("#side_settings_table", DataTable)
         settings_table.zebra_stripes = True
         self.set_interval(UI_TICK_BUSY_S, self._busy_tick)
-        self.set_interval(UI_TICK_QUERY_FLUSH_S, self._flush_query_apply_if_due)
         self.set_interval(UI_TICK_STATE_FLUSH_S, self._flush_state_if_due)
         self.set_interval(UI_TICK_RECONCILE_USAGE_FLUSH_S, self._flush_reconcile_usage_if_due)
         self.set_interval(UI_TICK_PANE_PROBE_S, self._maybe_probe_open_panes)
@@ -1321,8 +1318,8 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
     def _queue_query_apply(self) -> None:
         textual_ui_query_runtime.queue_query_apply(self)
 
-    def _flush_query_apply_if_due(self) -> None:
-        textual_ui_query_runtime.flush_query_apply_if_due(self)
+    def _apply_queued_query(self) -> None:
+        textual_ui_query_runtime.apply_queued_query(self)
 
     def _refresh_search_display(self) -> None:
         textual_ui_query_runtime.refresh_search_display(
