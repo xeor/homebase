@@ -149,3 +149,12 @@ def test_set_desc_side_info_warns_on_packed() -> None:
     rows = [_Row(Path("/tmp/a"), packed=True, description="x")]
     text = pick_actions._build_set_desc_side_info(app, rows)
     assert "packed" in text
+
+
+def test_rename_of_an_archived_row_starts_with_the_folder_name() -> None:
+    app = _AppStub()
+    path = Path("/tmp/_archive/2025/2025-01-01_foo")
+    app._selected = _Row(path, name="foo")
+    app._find_row = lambda _path: ([app._selected], 0)  # type: ignore[method-assign]
+    pick_actions.on_pick_actions(app, "rename_item")
+    assert app.pushed[0][0].current_name == "2025-01-01_foo"

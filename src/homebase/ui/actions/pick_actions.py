@@ -152,13 +152,6 @@ def on_pick_actions(app: Any, value: str | None) -> None:
                 app._refresh_side()
                 return
             current = queue[0]
-            current_name = current.name
-            find_row = getattr(app, "_find_row", None)
-            if callable(find_row):
-                hit = find_row(current)
-                if hit is not None:
-                    rows, idx = hit
-                    current_name = rows[idx].name
             title = f"Rename target ({done + 1}/{total})"
             app.pending_rename_target = current
             app.push_screen(
@@ -166,7 +159,7 @@ def on_pick_actions(app: Any, value: str | None) -> None:
                     title,
                     current,
                     app.base_dir,
-                    current_name=current_name,
+                    current_name=current.name,
                 ),
                 lambda value: _on_rename_submit(value, queue, done, total),
             )
