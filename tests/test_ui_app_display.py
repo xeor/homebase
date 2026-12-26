@@ -12,6 +12,7 @@ class _FakeDataTable:
     def __init__(self, width: int = 120) -> None:
         self.size = _FakeSize(width)
         self.cell_padding = 1
+        self.is_laid_out = True
         self.clear_calls = 0
         self.columns: list[tuple[str, int | None]] = []
 
@@ -91,4 +92,14 @@ def test_configure_table_columns_invalidates_render_signature_on_clear() -> None
 
     app._table.size = _FakeSize(40)
     app._configure_table_columns()
+    assert app._table_render_signature is None
+
+
+def test_table_is_not_built_before_the_first_layout() -> None:
+    app = _FakeDisplay()
+    app._table.is_laid_out = False
+    app._configure_table_columns()
+    app._refresh_table()
+    assert app._table.clear_calls == 0
+    assert app._table_column_signature is None
     assert app._table_render_signature is None

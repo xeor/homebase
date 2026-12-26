@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 
+from textual.app import App, ComposeResult
+
 from homebase.ui import widgets
 
 
@@ -80,3 +82,28 @@ def test_safe_data_table_get_row_height_returns_zero_for_none() -> None:
     t = FakeTable()
     # None short circuits before the super() call
     assert t.get_row_height(None) == 0
+
+
+# ---- Table ready ---------------------------------------------------
+
+
+class _TableApp(App[None]):
+    def __init__(self) -> None:
+        super().__init__()
+        self.ready_widths: list[int] = []
+
+    def compose(self) -> ComposeResult:
+        yield widgets.SafeDataTable(id="projects")
+
+    def on_safe_data_table_ready(self, event: widgets.SafeDataTable.Ready) -> None:
+        self.ready_widths.append(event.table.size.width)
+
+
+async def test_safe_data_table_tells_once_when_it_has_a_width() -> None:
+    app = _TableApp()
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        assert app.ready_widths == [80]
+        await pilot.resize_terminal(100, 30)
+        await pilot.pause()
+        assert app.ready_widths == [80]

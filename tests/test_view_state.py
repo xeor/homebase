@@ -214,3 +214,45 @@ def test_restore_table_position_uses_state_cursor_row_when_unmatched() -> None:
     app._state_cursor_row = 1
     view_state.restore_table_position(app, widget_projects="#tbl")
     assert app.selected_path == Path("/other")
+
+
+def _restoring_app() -> SimpleNamespace:
+    rows = [SimpleNamespace(path=Path(f"/p{i}")) for i in range(100)]
+    app = _make_app(
+        selected_path=Path("/p60"),
+        _restore_pending={"active": True, "archive": False},
+        _view_row_offset={"active": 12, "archive": 0},
+        _current_rows=lambda: rows,
+    )
+    app.call_after_refresh = lambda fn: app.timer_calls.append(fn)
+    return app
+
+
+def _run_after_refresh(app: SimpleNamespace) -> None:
+    while app.timer_calls:
+        app.timer_calls.pop(0)()
+
+
+def test_restore_applies_the_offset_again_after_the_first_refresh_and_ends() -> None:
+    app = _restoring_app()
+    view_state.restore_table_position(app, widget_projects="#tbl")
+    app._fake_query.last_scroll = {}
+    # The highlight message of the restored row may end the restore first.
+    app._restore_pending["active"] = False
+    _run_after_refresh(app)
+    assert app._fake_query.last_scroll["y"] == 48
+    assert app._fake_query.cursor_coordinate == (60, 0)
+
+    app = _restoring_app()
+    view_state.restore_table_position(app, widget_projects="#tbl")
+    _run_after_refresh(app)
+    assert app._restore_pending["active"] is False
+
+
+def test_restore_does_not_move_a_cursor_the_user_moved_meanwhile() -> None:
+    app = _restoring_app()
+    view_state.restore_table_position(app, widget_projects="#tbl")
+    app._fake_query.last_scroll = {}
+    app.selected_path = Path("/p3")
+    _run_after_refresh(app)
+    assert app._fake_query.last_scroll == {}

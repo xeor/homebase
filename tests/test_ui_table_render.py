@@ -160,6 +160,17 @@ def test_refresh_table_skips_noop_rebuild() -> None:
     assert app._table.clear_calls == 1
 
 
+def test_pending_restore_moves_the_cursor_without_a_rebuild() -> None:
+    app = _FakeApp([_row(Path(f"/tmp/{name}"), name) for name in "abc"])
+    _run_refresh(app)
+    app.selected_path = Path("/tmp/c")
+    app._restore_pending["active"] = True
+    _run_refresh(app)
+    assert app._table.clear_calls == 1
+    assert tuple(app._table.cursor_coordinate) == (2, 0)
+    assert app._suspend_project_row_highlight is False
+
+
 def test_render_signature_ignores_busy_frame_when_no_rows_refreshing() -> None:
     app = _FakeApp([_row(Path("/tmp/a"), "a")])
     _run_refresh(app)

@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from textual.widgets import DataTable
-
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -25,6 +23,7 @@ from ..metadata.api import load_base_data, property_defs_signature, property_tok
 from .side import tabs as textual_ui_side_tabs
 from .table import render as textual_ui_table_render
 from .table.layout import solve_visible_column_widths
+from .widgets import SafeDataTable
 
 
 class AppDisplayMixin:
@@ -66,9 +65,8 @@ class AppDisplayMixin:
             fmt_size_human=fmt_size_human,
         )
 
-    def _configure_table_columns(self) -> None:
-        table = self.query_one(WIDGET_PROJECTS, DataTable)
-
+    def _columns_or_name(self) -> list[dict[str, object]]:
+        """The visible columns; the name column when all are turned off."""
         visible = self._table_visible_columns_for_view(self.view_mode)
         if not visible:
             visible = [
@@ -86,6 +84,14 @@ class AppDisplayMixin:
                         "views": ["active", "archive"],
                     }
                 ]
+        return visible
+
+    def _configure_table_columns(self) -> None:
+        table = self.query_one(WIDGET_PROJECTS, SafeDataTable)
+        if not table.is_laid_out:
+            return
+
+        visible = self._columns_or_name()
         base_widths: list[int] = []
         for col in visible:
             raw_width = col.get("width", 12)
@@ -147,6 +153,9 @@ class AppDisplayMixin:
         }
 
     def _refresh_table(self) -> None:
+        # The first layout builds the table; see SafeDataTable.Ready.
+        if not self.query_one(WIDGET_PROJECTS, SafeDataTable).is_laid_out:
+            return
         textual_ui_table_render.refresh_table(
             self,
             widget_projects=WIDGET_PROJECTS,

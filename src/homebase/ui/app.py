@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from typing import IO, Callable, Iterable
 
+from textual import on
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
 from textual.command import CommandPalette
@@ -983,9 +984,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
                     pass
         self._busy_start("initializing view")
         try:
-            self._configure_table_columns()
-            self._refresh_table()
-            self._restore_table_position()
             self._sync_side_tab_visibility()
             self._apply_side_tab_state_to_widgets()
             self._refresh_side()
@@ -993,7 +991,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             self.workspace_sig_last_ts = time.time()
         finally:
             self._busy_stop()
-        startup_trace.mark("table + side built")
+        startup_trace.mark("side built")
         self.set_interval(CACHE_BG_REFRESH_S, self._maybe_refresh_cache)
         self.set_interval(UI_TICK_CACHE_OWNER_POLL_S, self._poll_cache_owner)
         self.set_interval(2.0, self._check_cache_concurrency)
@@ -1016,7 +1014,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self._trace_after_refresh("record startup files", self._record_startup_files)
         self.call_after_refresh(lambda: startup_trace.mark("ui settled"))
         self.set_timer(0.12, self._retry_pending_restore)
-        self.set_timer(0.18, self._reflow_table_columns_after_layout)
         startup_trace.mark("ui mounted")
 
     def _trace_after_refresh(self, label: str, step: Callable[[], None]) -> None:
@@ -1052,9 +1049,15 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         except OSError:
             pass
 
-    def _reflow_table_columns_after_layout(self) -> None:
+    @on(SafeDataTable.Ready, WIDGET_PROJECTS)
+    def _build_project_table(self) -> None:
+        side_shows = self.selected_path
         self._configure_table_columns()
         self._refresh_table()
+        self._restore_table_position()
+        if self.selected_path != side_shows:
+            self._refresh_side()
+        startup_trace.mark("table built")
 
     def _refresh_after_resize(self, token: int) -> None:
         if token != self._resize_refresh_token:

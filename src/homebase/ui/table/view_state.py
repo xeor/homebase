@@ -205,7 +205,19 @@ def restore_table_position(app: Any, *, widget_projects: str) -> None:
         ):
             pass
 
+    view = app.view_mode
+    restored_path = app.selected_path
+
+    def _settle() -> None:
+        if app.view_mode != view or app.selected_path != restored_path:
+            return
+        _apply_position()
+        app._restore_pending[view] = False
+        app._mark_state_dirty()
+
     _apply_position()
-    if app._restore_pending.get(app.view_mode, False):
-        app.call_after_refresh(_apply_position)
+    if app._restore_pending.get(view, False):
+        # DataTable learns its new height and scrolls the cursor into view on
+        # the first refresh after a build; both would override the offset.
+        app.call_after_refresh(lambda: app.call_after_refresh(_settle))
     app._restore_apply_scroll[app.view_mode] = False

@@ -4,6 +4,7 @@ import time
 import webbrowser
 from typing import Callable
 
+from textual.message import Message
 from textual.suggester import Suggester
 from textual.widgets import DataTable, MarkdownViewer
 
@@ -24,7 +25,26 @@ class SafeDataTable(DataTable):
     can never exceed ``row_count``, AND short-circuit
     ``get_row_height`` for missing keys so a single transiently stale
     render is survivable.
+
+    ``Ready`` is sent once, when the first layout has given the table a width:
+    column widths cannot be computed before that.
     """
+
+    class Ready(Message):
+        def __init__(self, table: SafeDataTable) -> None:
+            super().__init__()
+            self.table = table
+
+        @property
+        def control(self) -> SafeDataTable:
+            return self.table
+
+    is_laid_out = False
+
+    def on_resize(self) -> None:
+        if not self.is_laid_out and self.size.width > 0:
+            self.is_laid_out = True
+            self.post_message(self.Ready(self))
 
     def validate_fixed_rows(self, value: int) -> int:  # noqa: D401 — Textual hook
         try:

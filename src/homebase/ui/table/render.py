@@ -640,11 +640,10 @@ def _apply_cursor_and_scroll(
         app._restore_apply_scroll[app.view_mode] = False
 
 
-def _should_skip_rebuild(app: Any, render_sig: tuple[object, ...]) -> bool:
-    return (
-        app._table_render_signature == render_sig
-        and not app._restore_pending.get(app.view_mode, False)
-        and not app._restore_apply_scroll.get(app.view_mode, False)
+def _restores_position(app: Any) -> bool:
+    return bool(
+        app._restore_pending.get(app.view_mode, False)
+        or app._restore_apply_scroll.get(app.view_mode, False)
     )
 
 
@@ -741,7 +740,9 @@ def refresh_table(
         visible_cols = [{"id": "name"}]
 
     render_sig = _compute_render_signature(app, visible_cols, rows)
-    if _should_skip_rebuild(app, render_sig):
+    same_content = app._table_render_signature == render_sig
+    restores_position = _restores_position(app)
+    if same_content and not restores_position:
         return
     app._table_render_signature = render_sig
 
@@ -749,6 +750,18 @@ def refresh_table(
         table
     )
     app._suspend_project_row_highlight = True
+    if same_content:
+        _apply_cursor_and_scroll(
+            app,
+            table,
+            rows,
+            prev_scroll_x=prev_scroll_x,
+            prev_scroll_y=prev_scroll_y,
+            prev_row_count=prev_row_count,
+            prev_cursor_row=prev_cursor_row,
+        )
+        app.call_after_refresh(app._clear_project_row_highlight_suspend)
+        return
 
     desired_fixed_rows = 0
     if app.view_mode == mode_active and app._table_pin_wip_top_enabled():
@@ -790,10 +803,7 @@ def refresh_table(
         now_ts=now_ts,
     )
 
-    can_patch_in_place = not app._restore_pending.get(
-        app.view_mode, False
-    ) and not app._restore_apply_scroll.get(app.view_mode, False)
-    if can_patch_in_place and _try_in_place_patch(
+    if not restores_position and _try_in_place_patch(
         app, table, table_rows, rows, desired_fixed_rows
     ):
         return
