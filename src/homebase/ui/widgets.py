@@ -7,6 +7,7 @@ from typing import Callable, Iterable
 from markdown_it.token import Token
 from textual import work
 from textual.app import ComposeResult
+from textual.coordinate import Coordinate
 from textual.message import Message
 from textual.suggester import Suggester
 from textual.widgets import DataTable, Markdown, MarkdownViewer
@@ -67,6 +68,35 @@ class SafeDataTable(DataTable):
             return super().get_row_height(row_key)
         except KeyError:
             return 0
+
+    def _forget_rendered(self, rows: dict[RowKey, int]) -> None:
+        for index in rows.values():
+            self._row_renderable_cache.discard((self._update_count, index))
+        for cell_key in [key for key in self._cell_render_cache.keys() if key[0] in rows]:
+            self._cell_render_cache.discard(cell_key)
+        for line_key in [key for key in self._row_render_cache.keys() if key[0] in rows]:
+            self._row_render_cache.discard(line_key)
+        self._line_cache.clear()
+
+    def replace_cells(self, cells: list[tuple[int, int, object]]) -> None:
+        """Show new values as ``(row, column, value)``. Unlike ``update_cell_at``
+        this keeps what is already rendered of every other row."""
+        changed: dict[RowKey, int] = {}
+        for row_index, column_index, value in cells:
+            row_key, column_key = self.coordinate_to_cell_key(
+                Coordinate(row_index, column_index)
+            )
+            self._data[row_key][column_key] = value
+            changed[row_key] = row_index
+        if not changed:
+            return
+        self._forget_rendered(changed)
+        if min(changed.values()) < self.fixed_rows:
+            # Pinned rows do not scroll, which ``refresh_row`` does not know.
+            self.refresh()
+            return
+        for index in changed.values():
+            self.refresh_row(index)
 
     def _update_dimensions(self, new_rows: Iterable[RowKey]) -> None:
         # Measuring every new cell only matters when something is sized from it.

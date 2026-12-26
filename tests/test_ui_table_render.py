@@ -51,10 +51,10 @@ class _FakeDataTable:
     def get_row_at(self, row_index: int) -> list[object]:
         return list(self._rows[row_index][1])
 
-    def update_cell_at(self, coord: tuple[int, int], value: object) -> None:
-        row, col = coord
-        self._rows[row][1][col] = value
-        self.update_calls += 1
+    def replace_cells(self, cells: list[tuple[int, int, object]]) -> None:
+        for row, col, value in cells:
+            self._rows[row][1][col] = value
+        self.update_calls += len(cells)
 
     def scroll_to(self, *, x: int, y: int, animate: bool = False) -> None:
         self.scroll_x = x

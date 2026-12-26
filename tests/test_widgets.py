@@ -6,7 +6,9 @@ from typing import Any, Callable
 import pytest
 import textual.widgets._data_table as data_table_module
 from markdown_it import MarkdownIt
+from rich.text import Text
 from textual.app import App, ComposeResult
+from textual.strip import Strip
 from textual.widgets import Markdown
 from textual.widgets.markdown import MarkdownBlock
 
@@ -139,6 +141,40 @@ async def test_only_columns_sized_by_content_are_measured(
         assert bool(measured) is auto_width
         assert table.virtual_size.height == 31
         assert table.ordered_columns[1].get_render_width(table) == (22 if auto_width else 9)
+
+
+@pytest.mark.parametrize("fixed_rows", [0, 2])
+async def test_replaced_cells_look_like_a_fully_rebuilt_table(fixed_rows: int) -> None:
+    app = _TableApp()
+    async with app.run_test(size=(40, 12)) as pilot:
+        table = app.query_one(widgets.SafeDataTable)
+        table.zebra_stripes = True
+        table.cursor_type = "row"
+        table.add_column("A", width=8)
+        table.add_column("B", width=8)
+        for i in range(40):
+            table.add_row(f"a{i}", Text(f"b{i}"), key=str(i))
+        table.fixed_rows = fixed_rows
+        table.move_cursor(row=20)
+        await pilot.pause()
+        height = table.size.height
+
+        def shown() -> list[Strip]:
+            return [table.render_line(y) for y in range(height)]
+
+        before = shown()
+        cursor_line = next(y for y, strip in enumerate(before) if "a20" in strip.text)
+        table.replace_cells(
+            [(20, 1, Text("cursor", style="red")), (19, 0, "above"), (0, 0, "first"), (39, 0, "z")]
+        )
+        patched = shown()
+        assert "cursor" in patched[cursor_line].text
+        assert "above" in patched[cursor_line - 1].text
+        assert ("first" in patched[1].text) is bool(fixed_rows)
+        await pilot.pause()
+
+        table._clear_caches()
+        assert patched == shown()
 
 
 # ---- Long Markdown documents ---------------------------------------

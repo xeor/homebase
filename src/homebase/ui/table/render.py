@@ -11,6 +11,7 @@ from ...config.tag_rules import is_group_only, resolve_for_display
 from ...core.constants import COLOR_PENDING_HEX, COLOR_WORKTREE_PARENT_HEX
 from ...core.models import ProjectRow
 from ...core.utils import WIDGET_API_ERRORS
+from ..widgets import SafeDataTable
 from .row_helpers import index_of_path
 from .view_state import restored_scroll_y
 
@@ -530,28 +531,28 @@ def _same_cell(old: object, new: object) -> bool:
 
 
 def _patch_cells_in_place(
-    table: DataTable, table_rows: list[tuple[str, list[object]]]
+    table: SafeDataTable, table_rows: list[tuple[str, list[object]]]
 ) -> bool:
-    from textual.coordinate import Coordinate
-
+    changed: list[tuple[int, int, object]] = []
     for idx, (_row_key, vals) in enumerate(table_rows):
         try:
             shown = table.get_row_at(idx)
         except WIDGET_API_ERRORS:
             return False
-        for col_idx, value in enumerate(vals):
-            if col_idx < len(shown) and _same_cell(shown[col_idx], value):
-                continue
-            try:
-                table.update_cell_at(Coordinate(idx, col_idx), value)
-            except WIDGET_API_ERRORS:
-                return False
+        if len(shown) != len(vals):
+            return False
+        changed.extend(
+            (idx, col_idx, value)
+            for col_idx, value in enumerate(vals)
+            if not _same_cell(shown[col_idx], value)
+        )
+    table.replace_cells(changed)
     return True
 
 
 def _try_in_place_patch(
     app: Any,
-    table: DataTable,
+    table: SafeDataTable,
     table_rows: list[tuple[str, list[object]]],
     rows: list[ProjectRow],
     desired_fixed_rows: int,
@@ -733,7 +734,7 @@ def refresh_table(
     property_defs_signature: int = -1,
     table_date_color_ranges: dict[str, dict[str, dict[str, object]]] | None = None,
 ) -> None:
-    table = app.query_one(widget_projects, DataTable)
+    table = app.query_one(widget_projects, SafeDataTable)
     rows = app._current_rows()
     visible_cols = app._table_visible_columns_for_view(app.view_mode)
     if not visible_cols:
@@ -766,7 +767,6 @@ def refresh_table(
     desired_fixed_rows = 0
     if app.view_mode == mode_active and app._table_pin_wip_top_enabled():
         desired_fixed_rows = sum(1 for row in rows if row.wip)
-    _reset_fixed_rows(table)
 
     effective_widths = dict(
         getattr(app, "_visible_column_effective_width_by_id", {}) or {}
@@ -808,6 +808,7 @@ def refresh_table(
     ):
         return
 
+    _reset_fixed_rows(table)
     table.clear(columns=False)
     for row_key, values in table_rows:
         table.add_row(*values, key=row_key)
