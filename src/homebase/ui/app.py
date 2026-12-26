@@ -17,6 +17,7 @@ from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
 from textual.command import CommandPalette
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.css.query import NoMatches
 from textual.events import Key
 from textual.screen import ModalScreen
 from textual.timer import Timer
@@ -1058,6 +1059,11 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
 
     def _refresh_after_resize(self, token: int) -> None:
         if token != self._resize_refresh_token:
+            return
+        try:
+            self.query_one(WIDGET_PROJECTS, SafeDataTable)
+        except NoMatches:
+            # The timer can still fire while the app closes and removes its widgets.
             return
         self._configure_table_columns()
         self._refresh_table()

@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import pytest
+from textual.css.query import NoMatches
+
+from homebase.ui.app import BApp
 from homebase.ui.app_display import AppDisplayMixin
 
 
@@ -103,3 +109,26 @@ def test_table_is_not_built_before_the_first_layout() -> None:
     assert app._table.clear_calls == 0
     assert app._table_column_signature is None
     assert app._table_render_signature is None
+
+
+@pytest.mark.parametrize(("widgets", "refreshed"), [([], []), ([object()], ["columns", "rows"])])
+def test_resize_timer_is_ignored_when_the_table_is_gone(
+    widgets: list[object], refreshed: list[str]
+) -> None:
+    calls: list[str] = []
+
+    def query_one(_selector: str, _type: type) -> object:
+        if not widgets:
+            raise NoMatches("closed")
+        return widgets[0]
+
+    app = SimpleNamespace(
+        _resize_refresh_token=3,
+        query_one=query_one,
+        _configure_table_columns=lambda: calls.append("columns"),
+        _refresh_table=lambda: calls.append("rows"),
+    )
+    BApp._refresh_after_resize(app, 2)  # type: ignore[arg-type]  # stand-in for the app
+    assert calls == []
+    BApp._refresh_after_resize(app, 3)  # type: ignore[arg-type]  # stand-in for the app
+    assert calls == refreshed
