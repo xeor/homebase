@@ -606,6 +606,8 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self.action_worker_started_ts = 0
         self.git_refresh_running = False
         self.git_refresh_paths: set[Path] = set()
+        # Rows whose shown git status is from before the last full scan.
+        self.git_recheck_paths: set[Path] = set()
         self.git_refresh_last_ts = 0.0
         self.git_refresh_next_due_at = 0.0
         self.git_refresh_reason = ""

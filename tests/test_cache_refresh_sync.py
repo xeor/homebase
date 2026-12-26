@@ -119,6 +119,30 @@ def test_start_cache_refresh_launches_thread(
     assert outcome.fresh_active == []
 
 
+def test_full_scan_keeps_the_git_status_and_marks_it_for_a_new_check(
+    tmp_path: Path, monkeypatch
+) -> None:
+    def row(dirty: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            path=tmp_path / "p", branch="main", git_ts=7, dirty=dirty,
+            size_bytes=0, size_refresh_count=0,
+        )
+
+    monkeypatch.setattr(threading, "Thread", InlineThread)
+    monkeypatch.setattr(
+        cache_refresh, "collect_workspace_rows", lambda *_a, **_k: ([row("~")], [])
+    )
+    monkeypatch.setattr(cache_refresh, "cache_store_rows_merged", lambda *_a, **_k: 100)
+    app = _make_app(active_rows=[row("*")])
+    cache_refresh.start_cache_refresh(
+        app, base_dir=tmp_path, cache_max_age_s=60, reason="manual", force=True,
+    )
+    outcome = app.__dict__["_done_outcome"]
+    assert [r.dirty for r in outcome.fresh_active] == ["*"]
+    cache_refresh.on_cache_refresh_done(app, base_dir=tmp_path, outcome=outcome)
+    assert app.git_recheck_paths == {tmp_path / "p"}
+
+
 def test_start_cache_refresh_handles_collect_error(
     tmp_path: Path, monkeypatch
 ) -> None:

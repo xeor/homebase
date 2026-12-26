@@ -15,6 +15,7 @@ from ...core.models import CacheRefreshOutcome, OperationResult, ProjectRow
 from ...core.utils import CACHE_REFRESH_ERRORS, WIDGET_API_ERRORS
 from ...workspace.rows import collect_workspace_rows
 from .cache_owner import is_cache_owner, show_reloaded_rows
+from .git_refresh import keep_known_dirty, known_dirty
 
 
 def startup_scan_reason(*, has_rows: bool, full_scan_ts: int, cache_max_age_s: int) -> str:
@@ -62,6 +63,7 @@ def start_cache_refresh(
         except (OSError, RuntimeError, ValueError):
             key = row.path
         size_cache_seed[key] = (int(row.size_bytes), int(row.size_refresh_count))
+    dirty_seed = known_dirty(app.active_rows + app.archived_rows)
     app._worker_debug(
         f"cache refresh start: reason={reason} force={'yes' if force else 'no'} epoch={epoch}"
     )
@@ -77,6 +79,7 @@ def start_cache_refresh(
                     include_git_dirty=False,
                     size_cache=size_cache_seed,
                 )
+                keep_known_dirty(fresh_active + fresh_archived, dirty_seed)
             except CACHE_REFRESH_ERRORS as exc:
                 result = OperationResult.failure(f"{exc.__class__.__name__}: {exc}")
         except BaseException as exc:
@@ -137,6 +140,10 @@ def on_cache_refresh_done(app: Any, *, base_dir: Path, outcome: CacheRefreshOutc
                 "cache_store",
                 f"cache store failed ({exc.__class__.__name__}): {exc}",
             )
+
+        app.git_recheck_paths = {
+            row.path for row in outcome.fresh_active + outcome.fresh_archived
+        }
 
         def applied() -> None:
             app._worker_debug(

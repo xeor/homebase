@@ -7,11 +7,51 @@ from pathlib import Path
 from typing import Any
 
 from textual.css.query import NoMatches
+from textual.widgets import DataTable
 
 from ...core import utils as core_utils
+from ...core.constants import WIDGET_PROJECTS
 from ...core.models import ProjectRow
 from ...core.utils import WIDGET_API_ERRORS
 from ...workspace.projects import git_info, refresh_row_caches
+
+_NO_GIT = frozenset({"-", "?"})
+_UNKNOWN_DIRTY = frozenset({"~", "?"})
+
+KnownDirty = dict[Path, tuple[str, int, str]]
+
+
+def known_dirty(rows: list[ProjectRow]) -> KnownDirty:
+    """Branch, commit time and git status of the rows that have a status."""
+    return {
+        row.path: (row.branch, row.git_ts, row.dirty)
+        for row in rows
+        if row.branch not in _NO_GIT and row.dirty not in _UNKNOWN_DIRTY
+    }
+
+
+def keep_known_dirty(rows: list[ProjectRow], known: KnownDirty) -> None:
+    """A full scan does not read the git status. Rows still on the same branch
+    and commit keep the one they had."""
+    for row in rows:
+        before = known.get(row.path)
+        if before is not None and row.dirty == "~" and before[:2] == (row.branch, row.git_ts):
+            row.dirty = before[2]
+
+
+def _needs_refresh(app: Any, row: ProjectRow) -> bool:
+    if row.branch in _NO_GIT:
+        return False
+    return row.dirty in _UNKNOWN_DIRTY or row.path in app.git_recheck_paths
+
+
+def _rows_on_screen(app: Any, rows: list[ProjectRow], minimum: int) -> list[ProjectRow]:
+    try:
+        table = app.query_one(WIDGET_PROJECTS, DataTable)
+    except NoMatches:
+        return rows[:minimum]
+    first = min(max(0, int(table.scroll_y)), max(0, len(rows) - minimum))
+    return rows[first : first + max(minimum, int(table.size.height))]
 
 
 def maybe_refresh_visible_git(app: Any) -> None:
@@ -37,17 +77,11 @@ def maybe_refresh_visible_git(app: Any) -> None:
     row_scan_limit = max(refresh_batch_size * 4, refresh_batch_size)
     candidates: list[Path] = []
     selected = app._selected_row()
-    if (
-        selected is not None
-        and selected.branch not in {"-", "?"}
-        and selected.dirty in {"~", "?"}
-    ):
+    if selected is not None and _needs_refresh(app, selected):
         candidates.append(selected.path)
 
-    for row in rows[:row_scan_limit]:
-        if row.branch in {"-", "?"}:
-            continue
-        if row.dirty not in {"~", "?"}:
+    for row in _rows_on_screen(app, rows, row_scan_limit):
+        if not _needs_refresh(app, row):
             continue
         candidates.append(row.path)
         if len(candidates) >= refresh_batch_size:
@@ -75,7 +109,7 @@ def start_git_refresh(app: Any, paths: list[Path], reason: str) -> None:
             continue
         rows, idx = hit
         row = rows[idx]
-        if row.branch in {"-", "?"}:
+        if row.branch in _NO_GIT:
             continue
         specs.append(row.path)
     if not specs:
@@ -109,6 +143,7 @@ def start_git_refresh(app: Any, paths: list[Path], reason: str) -> None:
 
 def on_git_refresh_done(app: Any, updated: list[tuple[Path, str, str, int]]) -> None:
     app.git_refresh_running = False
+    app.git_recheck_paths -= app.git_refresh_paths
     app.git_refresh_paths = set()
     app.git_refresh_reason = ""
     app.git_refresh_last_ts = time.time()

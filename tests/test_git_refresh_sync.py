@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
+
+from textual.css.query import NoMatches
 
 from homebase.ui.sync import git_refresh
 
@@ -32,6 +35,8 @@ class _App:
         self.git_refresh_last_ts = 0.0
         self.git_refresh_next_due_at = 0.0
         self.git_refresh_paths: set[Path] = set()
+        self.git_recheck_paths: set[Path] = set()
+        self.table: SimpleNamespace | None = None
         self.git_refresh_reason = ""
         self.selected = None
         self.rows = [_Row(i) for i in range(20)]
@@ -40,6 +45,11 @@ class _App:
         self.cache_owner = True
         self.refresh_table_calls = 0
         self.refresh_side_calls = 0
+
+    def query_one(self, *_args):
+        if self.table is None:
+            raise NoMatches("no table")
+        return self.table
 
     def _is_cache_owner(self) -> bool:
         return self.cache_owner
@@ -320,3 +330,37 @@ def test_on_git_refresh_done_ignores_unknown_paths(monkeypatch) -> None:
         app, [(Path("/nowhere"), "main", "", 1)],
     )
     assert app.touched == []
+
+
+def test_rows_kept_from_before_a_scan_are_checked_again(monkeypatch) -> None:
+    app = _App()
+    app.rows = [_Row(i, dirty="") for i in range(5)]
+    app.git_recheck_paths = {app.rows[1].path}
+    monkeypatch.setattr(git_refresh.time, "time", lambda: 10.0)
+    git_refresh.maybe_refresh_visible_git(app)
+    assert app.started == [app.rows[1].path]
+
+    app.git_refresh_paths = {app.rows[1].path}
+    git_refresh.on_git_refresh_done(app, [(app.rows[1].path, "main", "*", 5)])
+    assert app.rows[1].dirty == "*"
+    assert app.git_recheck_paths == set()
+
+
+def test_maybe_refresh_visible_git_follows_the_scroll_position(monkeypatch) -> None:
+    app = _App()
+    app.rows = [_Row(i) for i in range(100)]
+    app.table = SimpleNamespace(scroll_y=60, size=SimpleNamespace(height=20))
+    monkeypatch.setattr(git_refresh.time, "time", lambda: 10.0)
+    git_refresh.maybe_refresh_visible_git(app)
+    assert app.started == [app.rows[i].path for i in (60, 61, 62)]
+
+
+def test_keep_known_dirty_only_on_the_same_branch_and_commit() -> None:
+    before = [_Row(i, dirty="*") for i in range(4)]
+    before[3].dirty = "?"
+    known = git_refresh.known_dirty(before)
+    fresh = [_Row(i) for i in range(5)]
+    fresh[1].branch = "other"
+    fresh[2].git_ts = 99
+    git_refresh.keep_known_dirty(fresh, known)
+    assert [row.dirty for row in fresh] == ["*", "~", "~", "~", "~"]
