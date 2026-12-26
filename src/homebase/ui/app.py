@@ -53,7 +53,6 @@ from ..commands.archive import (
     delete_internal,
     is_packed_archive_path,
 )
-from ..commands.herdr_layout import open_workspace_with_layout
 from ..config import cache_profile as cache_profile_config
 from ..config.prefs import (
     _merge_table_columns_for_view,
@@ -155,9 +154,6 @@ from ..metadata.api import (
 from ..tmux.external import is_inside_current_tmux_pane, prewarm_focus
 from ..tmux.flow import (
     _tmux_command_prefix,
-    tmux_find_panes_for_cwd,
-    tmux_open_new_tab,
-    tmux_open_new_tab_with_load_status,
 )
 from ..tmux.flow import (
     open_with_mode as tmux_open_with_mode,
@@ -192,6 +188,7 @@ from .actions import dispatch as textual_ui_action_dispatch
 from .actions import favorites as textual_ui_favorites
 from .actions import item_edits as textual_ui_item_edits
 from .actions import note_sync as textual_ui_note_sync
+from .actions import open_project as textual_ui_open_project
 from .actions import pick_actions as textual_ui_pick_actions
 from .actions import project_create as textual_ui_project_create
 from .actions import tag_actions as textual_ui_tag_actions
@@ -638,6 +635,9 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self.pane_probe_last_done_ts = 0.0
         self.pane_probe_fast_until_ts = 0.0
         self.pending_pane_choices: dict[str, PaneRef] = {}
+        self.opening_project = ""
+        self.opening_done = threading.Event()
+        self.opening_done.set()
         self.dynamic_indicator_cache: dict[str, tuple[float, set[Path]]] = {}
         self.dynamic_indicator_row_cache: dict[tuple[str, Path], tuple[float, bool]] = {}
         self.dynamic_property_refresh_queue: list[Path] = []
@@ -3090,19 +3090,16 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self._refresh_side()
         return True
 
-    def _offer_panes(self, row: ProjectRow, panes: list[PaneRef]) -> bool:
-        """Jump to the only pane, or ask which one. False when there is none."""
+    def _offer_panes(self, row: ProjectRow, panes: list[PaneRef]) -> None:
+        """Jump to the only pane, or ask which one."""
         if len(panes) == 1:
             self._jump_to_pane(panes[0])
-            return True
-        if len(panes) > 1:
-            self.pending_pane_choices = {pane.pane_id: pane for pane in panes}
-            self.push_screen(
-                PaneChoiceScreen(f"Open pane for {row.name}", panes),
-                self._on_pick_open_pane,
-            )
-            return True
-        return False
+            return
+        self.pending_pane_choices = {pane.pane_id: pane for pane in panes}
+        self.push_screen(
+            PaneChoiceScreen(f"Open pane for {row.name}", panes),
+            self._on_pick_open_pane,
+        )
 
     def _open_selected_in_herdr_mode(self, row: ProjectRow, spec: dict[str, object]) -> bool:
         """Goto an existing herdr pane or open a new tab/workspace. False
@@ -3112,26 +3109,12 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self.pane_probe_fast_until_ts = max(
             self.pane_probe_fast_until_ts, time.time() + 20.0
         )
-        kind = str(spec.get("herdr_new", "tab"))
-        try:
-            if bool(spec.get("goto_loaded", False)) and self._offer_panes(
-                row, herdr_panes.goto_candidates(row.path)
-            ):
-                return True
-            if bool(spec.get("run_load", False)):
-                status = open_workspace_with_layout(row.path, self.base_dir)
-            else:
-                herdr_panes.open_new(row.path, kind)
-                status = f"opened in herdr: new {kind}"
-        except (HerdrError, OSError) as exc:
-            self._log(f"herdr open failed: {exc}", "error")
-            self._set_runtime_status("herdr open failed", "error", ttl_s=14.0)
-            self._refresh_side()
-            return True
-        level = "warn" if "not loaded" in status else "info"
-        self._log(status, level)
-        self._set_runtime_status(status, level, ttl_s=10.0)
-        self._refresh_side()
+        textual_ui_open_project.start_open(
+            self,
+            row,
+            "herdr",
+            lambda: textual_ui_open_project.open_in_herdr(row.path, self.base_dir, spec),
+        )
         return True
 
     def _jump_to_tmux_pane(self, pane: PaneRef) -> bool:
@@ -3227,35 +3210,9 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             self._refresh_side()
             return True
 
-        if bool(spec.get("goto_loaded", False)) and self._offer_panes(
-            row, tmux_find_panes_for_cwd(row.path)
-        ):
-            return True
-
-        load_status: str | None = None
-        if bool(spec.get("run_load", False)):
-            rc, load_status = tmux_open_new_tab_with_load_status(row.path)
-        else:
-            rc = tmux_open_new_tab(row.path)
-        if rc == 0:
-            self._log(
-                "opened in tmux: new tab"
-                + (" + load" if bool(spec.get("run_load", False)) else ""),
-                "info",
-            )
-            if load_status:
-                self._set_runtime_status(load_status, "info", ttl_s=14.0)
-            else:
-                self._set_runtime_status(
-                    "opened in tmux: new tab"
-                    + (" + load" if bool(spec.get("run_load", False)) else ""),
-                    "info",
-                    ttl_s=10.0,
-                )
-        else:
-            self._log("tmux open failed", "error")
-            self._set_runtime_status("tmux open failed", "error", ttl_s=14.0)
-        self._refresh_side()
+        textual_ui_open_project.start_open(
+            self, row, "tmux", lambda: textual_ui_open_project.open_in_tmux(row.path, spec)
+        )
         return True
 
     def _on_pick_open_pane(self, value: str | None) -> None:
@@ -3406,6 +3363,7 @@ def run_textual_ui(
     try:
         result = app.run() or ("quit", None, [])
     finally:
+        textual_ui_open_project.finish_opening(app)
         release_cache_owner(app.cache_owner_handle)
         unregister_client(base_dir, os.getpid())
         unregister_current_tmux_context(base_dir)
