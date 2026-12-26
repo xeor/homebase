@@ -282,11 +282,11 @@ def _selected_tab_lines(
         )
         return []
     if app.side_selected_tab == "git":
-        return [app.side_git_text or "[dim]git details not loaded yet[/]"]
+        return [app.side_git_text or "[dim]loading git details ...[/]"]
     if app.side_selected_tab == "events":
         return [app._build_side_project_events_text(selected)]
     if app.side_selected_tab == "files":
-        return [app.side_files_text or "[dim]file details not loaded yet[/]"]
+        return [app.side_files_text or "[dim]loading file details ...[/]"]
     return _selected_default_tab_lines(app, selected)
 
 

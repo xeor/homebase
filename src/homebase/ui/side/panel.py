@@ -344,6 +344,9 @@ def refresh_selected_details(app: Any, *, log_success: bool = False) -> None:
         return
     app.detail_worker_running = True
     app.detail_worker_path = row.path
+    if app.side_detail_row != row.path:
+        app.side_git_text = ""
+        app.side_files_text = ""
     app.side_detail_row = row.path
     app.detail_worker_token += 1
     token = app.detail_worker_token
@@ -387,6 +390,8 @@ def selected_details_worker(
                 prev_size_refresh_count=prev_size_refresh_count,
             )
             git_text = app._build_side_git_text(refreshed)
+            # The file list can take much longer on a large project.
+            app.call_from_thread(app._on_selected_git_text_ready, token, git_text)
             files_text = app._build_side_files_text(refreshed)
         except (OSError, ValueError, TypeError, subprocess.SubprocessError, sqlite3.Error) as exc:
             err_exc = exc
@@ -405,6 +410,14 @@ def selected_details_worker(
         )
 
     threading.Thread(target=worker, daemon=True).start()
+
+
+def on_selected_git_text_ready(app: Any, *, token: int, git_text: str) -> None:
+    if app.fast_exit_requested or token != app.detail_worker_token:
+        return
+    app.side_git_text = git_text
+    if app.side_main_tab == "selected" and app.side_selected_tab == "git":
+        app._refresh_side()
 
 
 def on_selected_details_done(

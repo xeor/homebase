@@ -4,6 +4,7 @@ import fnmatch
 import json
 import os
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -318,13 +319,17 @@ def _git_last_commit_lines(app: Any, repo_path: Path) -> list[str]:
 
 
 def _git_status_lines(app: Any, repo_path: Path) -> list[str]:
-    status, err_status = run_cmd(repo_path, "git", "status", "--short")
-    staged_stat, _err_staged_stat = run_cmd(
-        repo_path, "git", "diff", "--cached", "--shortstat"
+    commands = (
+        ("git", "status", "--short"),
+        ("git", "diff", "--cached", "--shortstat"),
+        ("git", "diff", "--shortstat"),
     )
-    unstaged_stat, _err_unstaged_stat = run_cmd(
-        repo_path, "git", "diff", "--shortstat"
-    )
+    with ThreadPoolExecutor(max_workers=len(commands)) as pool:
+        (
+            (status, err_status),
+            (staged_stat, _err_staged_stat),
+            (unstaged_stat, _err_unstaged_stat),
+        ) = pool.map(lambda command: run_cmd(repo_path, *command), commands)
     entries = status.splitlines() if status else []
     untracked_count = sum(1 for ln in entries if ln.startswith("??"))
     staged_count = sum(
@@ -425,14 +430,18 @@ def build_side_git_text(app: Any, row: ProjectRow) -> str:
     repo_path = row.path / row.repo_dir
     if not (repo_path / ".git").exists():
         return "[dim]not a git repository[/]"
-    lines: list[str] = []
-    lines.extend(_git_header_lines(app, row, repo_path))
-    lines.extend(_git_tracking_lines(app, repo_path))
-    lines.extend(_git_last_commit_lines(app, repo_path))
-    lines.extend(_git_status_lines(app, repo_path))
-    lines.extend(_git_branch_lines(app, repo_path))
-    lines.extend(_git_remote_lines(app, repo_path))
-    lines.extend(_git_recent_commits_lines(app, repo_path))
+    lines = _git_header_lines(app, row, repo_path)
+    sections = (
+        _git_tracking_lines,
+        _git_last_commit_lines,
+        _git_status_lines,
+        _git_branch_lines,
+        _git_remote_lines,
+        _git_recent_commits_lines,
+    )
+    with ThreadPoolExecutor(max_workers=len(sections)) as pool:
+        for section_lines in pool.map(lambda section: section(app, repo_path), sections):
+            lines.extend(section_lines)
     return "\n".join(lines)
 
 

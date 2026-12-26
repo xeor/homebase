@@ -2524,6 +2524,11 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             log_success=log_success,
         )
 
+    def _on_selected_git_text_ready(self, token: int, git_text: str) -> None:
+        textual_ui_side_panel.on_selected_git_text_ready(
+            self, token=token, git_text=git_text
+        )
+
     def _on_selected_details_done(
         self,
         token: int,

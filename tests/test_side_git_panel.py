@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import subprocess
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from homebase.cli.parser import build_cli_parser
 from homebase.core.models import ProjectRow
+from homebase.ui.side import content
 from homebase.ui.side.content import build_side_git_text
 from homebase.workspace.new import cmd_new
 
@@ -123,3 +127,22 @@ def test_git_panel_for_packed_archive(tmp_path: Path) -> None:
     row.packed = True
     text = build_side_git_text(_fake_app(), row)
     assert "packed archive" in text
+
+
+def test_git_panel_runs_git_at_the_same_time_and_keeps_the_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "p" / ".git").mkdir(parents=True)
+    all_started = threading.Barrier(8, timeout=5)
+
+    def run_cmd(_cwd: Path, *_cmd: str) -> tuple[str, str | None]:
+        all_started.wait()
+        return "", None
+
+    monkeypatch.setattr(content, "run_cmd", run_cmd)
+    text = build_side_git_text(_fake_app(), _row(tmp_path / "p", repo_dir="."))
+
+    heads = ("repo path", "tracking", "last commit", "status summary", "branches", "remotes",
+             "recent commits")
+    positions = [text.index(f"[cyan]{head}[/]") for head in heads]
+    assert positions == sorted(positions)

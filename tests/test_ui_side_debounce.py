@@ -72,3 +72,50 @@ def test_details_done_keeps_a_newer_selection() -> None:
     )
     assert app.selected_path == Path("/base/b")
     assert app.side_detail_row == row.path
+
+
+def _details_app(**extra: object) -> SimpleNamespace:
+    refreshes: list[str] = []
+    return SimpleNamespace(
+        fast_exit_requested=False,
+        detail_worker_token=1,
+        detail_worker_running=False,
+        detail_worker_path=None,
+        side_main_tab="selected",
+        side_selected_tab="git",
+        side_detail_row=Path("/base/a"),
+        side_git_text="git of a",
+        side_files_text="files of a",
+        refreshes=refreshes,
+        _refresh_side=lambda: refreshes.append("side"),
+        _selected_details_worker=lambda *_args: None,
+        **extra,
+    )
+
+
+def test_details_of_another_project_are_not_shown_while_loading() -> None:
+    row = SimpleNamespace(
+        path=Path("/base/b"), archived=False, restore_target=None, archived_ts=0,
+        size_bytes=0, size_refresh_count=0,
+    )
+    app = _details_app(_selected_row=lambda: row)
+    panel.refresh_selected_details(app)
+    assert (app.side_detail_row, app.side_git_text, app.side_files_text) == (row.path, "", "")
+
+    app.detail_worker_running = False
+    app.side_git_text = "git of b"
+    panel.refresh_selected_details(app)
+    assert app.side_git_text == "git of b"
+
+
+def test_git_details_are_shown_before_the_file_list_is_ready() -> None:
+    app = _details_app()
+    panel.on_selected_git_text_ready(app, token=0, git_text="of an earlier project")
+    assert (app.side_git_text, app.refreshes) == ("git of a", [])
+
+    panel.on_selected_git_text_ready(app, token=1, git_text="new")
+    assert (app.side_git_text, app.refreshes) == ("new", ["side"])
+
+    app.side_selected_tab = "files"
+    panel.on_selected_git_text_ready(app, token=1, git_text="newer")
+    assert (app.side_git_text, app.refreshes) == ("newer", ["side"])
