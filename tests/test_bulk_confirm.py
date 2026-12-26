@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
+import pytest
+
+from homebase.commands.archive import archive_move_internal
 from homebase.core.models import ProjectRow
 from homebase.ui.actions import bulk_confirm
 
@@ -82,48 +86,32 @@ def _restore_target_factory(base_dir: Path, archived_path: Path) -> Path:
     return base_dir / archived_path.name.replace("2024-01-01_", "")
 
 
-def test_archive_confirm_includes_destination_and_date_source(tmp_path: Path) -> None:
-    base = tmp_path
-    src = base / "myproj"
+@pytest.mark.parametrize(
+    ("name", "label"),
+    [
+        ("myproj", "[yellow](today, no date in the name)"),
+        ("2024-03-01_myproj", "[dim](date from the name)"),
+    ],
+)
+def test_archive_confirm_shows_the_destination_the_archive_action_uses(
+    tmp_path: Path, name: str, label: str
+) -> None:
+    src = tmp_path / name
     src.mkdir()
-    # Touch one regular file so mtime detection has something to find.
-    (src / "README.md").write_text("hello", encoding="utf-8")
-    row = _row(src)
-    app = _AppStub([row])
+    readme = src / "README.md"
+    readme.write_text("hello", encoding="utf-8")
+    os.utime(readme, (1_500_000_000, 1_500_000_000))
     _title, body = bulk_confirm.build_bulk_confirm_payload(
-        app,
+        _AppStub([_row(src)]),
         "archive",
         [src],
-        base_dir=base,
+        base_dir=tmp_path,
         archived_restore_target=_restore_target_factory,
         is_under=_is_under,
     )
-    assert "target preview" in body
-    # Destination path under _archive/<year>/<YYYY-MM-DD>_<stem> shows up.
-    assert "_archive/" in body
-    assert "myproj" in body
-    # Some date-source label is present (mtime, name, git, or fallback).
-    assert any(token in body for token in ("mtime", "today", "name", "git HEAD"))
-
-
-def test_archive_confirm_marks_today_fallback(tmp_path: Path) -> None:
-    base = tmp_path
-    src = base / "no_clues"
-    src.mkdir()
-    # No files, no .git → detection returns None → today fallback path.
-    row = _row(src)
-    app = _AppStub([row])
-    _title, body = bulk_confirm.build_bulk_confirm_payload(
-        app,
-        "archive",
-        [src],
-        base_dir=base,
-        archived_restore_target=_restore_target_factory,
-        is_under=_is_under,
-    )
-    assert "today fallback" in body
-    # The fallback is colored yellow to draw the eye.
-    assert "[yellow]" in body
+    assert label in body
+    dest = archive_move_internal(tmp_path, src)
+    assert str(dest.relative_to(tmp_path)) in body
 
 
 def test_delete_confirm_shows_tags_and_description(tmp_path: Path) -> None:

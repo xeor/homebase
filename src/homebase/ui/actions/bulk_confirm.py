@@ -3,14 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable
 
-from ...archive import date_detect
 from ...core import utils as core_utils
 from ...core.constants import (
-    ARCHIVE_DIR_NAME,
     ARCHIVE_TZ,
     PACKED_ARCHIVE_SUFFIX,
 )
 from ...core.models import ProjectRow
+from ...workspace.rows import archive_destination
 
 
 def _rel(path: Path, base_dir: Path, *, is_under: Callable[[Path, Path], bool]) -> str:
@@ -22,37 +21,14 @@ def _rel(path: Path, base_dir: Path, *, is_under: Callable[[Path, Path], bool]) 
     return str(path)
 
 
-def _archive_destination_preview(path: Path, base_dir: Path) -> tuple[Path, str, bool]:
-    """Return ``(dest, source_label, used_fallback)``.
-
-    Mirrors the CLI's ``_resolve_archive_date_ts`` → ``archive_destination``
-    chain without printing, so the user sees exactly where each path
-    lands and which signal picked the date. ``used_fallback`` is ``True``
-    only when detection found nothing and we fell back to today.
-    """
-    stem, _ = core_utils.split_archive_name(
+def _archive_destination_preview(path: Path, base_dir: Path) -> tuple[Path, bool]:
+    """Destination used by the archive action, and whether the date is today's
+    because the folder name has none."""
+    _stem, name_ts = core_utils.split_archive_name(
         path.name,
         parse_timestamp=lambda v: core_utils.parse_archive_timestamp(v, ARCHIVE_TZ),
     )
-    detection = None
-    if path.exists():
-        detection = date_detect.detect_folder_date(
-            path,
-            parse_timestamp=lambda v: core_utils.parse_archive_timestamp(v, ARCHIVE_TZ),
-            archive_tz=ARCHIVE_TZ,
-        )
-    if detection is not None:
-        iso = core_utils.archive_iso_from_ts(detection.ts, ARCHIVE_TZ)
-        source_label = detection.source
-        used_fallback = False
-    else:
-        iso = core_utils.archive_now_iso(ARCHIVE_TZ)
-        source_label = f"today fallback ({iso[:10]})"
-        used_fallback = True
-    date_prefix = iso[:10]
-    year = date_prefix[:4]
-    dest = base_dir / ARCHIVE_DIR_NAME / year / f"{date_prefix}_{stem}"
-    return dest, source_label, used_fallback
+    return archive_destination(path, base_dir), name_ts <= 0
 
 
 def _packed_target(path: Path) -> Path:
@@ -89,7 +65,7 @@ def _archive_preview_line(
         out.append(f"  - {rel} [yellow](skip: {app._esc(reason)})[/]")
         return out
     try:
-        dest, source_label, used_fallback = _archive_destination_preview(path, base_dir)
+        dest, dated_today = _archive_destination_preview(path, base_dir)
     except OSError as exc:
         out.append(f"  - {rel} [red](preview failed: {app._esc(exc)})[/]")
         return out
@@ -97,7 +73,8 @@ def _archive_preview_line(
         dest_rel = str(dest.relative_to(base_dir))
     except ValueError:
         dest_rel = str(dest)
-    color = "yellow" if used_fallback else "dim"
+    color = "yellow" if dated_today else "dim"
+    source_label = "today, no date in the name" if dated_today else "date from the name"
     out.append(
         f"  - {rel}  [dim]→[/] {app._esc(dest_rel)}  [{color}]({app._esc(source_label)})[/]"
     )
@@ -298,7 +275,7 @@ def build_bulk_confirm_payload(
         lines.append("[cyan]what to look for[/]:")
         lines.append("  - YAML must parse and root must be key:value mapping")
         lines.append("  - unknown top-level keys should be removed/renamed")
-        lines.append("  - expected keys (optional): tags, description, wip, log")
+        lines.append("  - expected keys (optional): tags, description, wip, log, worktree, repo_dir")
     elif action == "rename_meta_ext":
         lines.append("[cyan]effect[/]: rename legacy .base.yml file to .base.yaml")
     elif action == "deworktree":
