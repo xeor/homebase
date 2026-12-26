@@ -4,6 +4,8 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from homebase.core.models import Action
 from homebase.ui.actions import favorites
 
@@ -406,6 +408,29 @@ def test_favorite_target_label_falls_back_to_action_label() -> None:
     )
     app = _label_app(actions={"build": action})
     assert favorites.favorite_target_label(app, "build") == "Build it"
+
+
+@pytest.mark.parametrize(
+    ("spec", "label"),
+    [
+        ({"backend": "herdr", "use_tmux": False}, "Open (herdr)"),
+        ({"use_tmux": True}, "Open (tmux)"),
+        ({"use_tmux": False}, "Open (shell)"),
+    ],
+)
+def test_open_label_follows_the_open_mode(spec: dict[str, object], label: str) -> None:
+    app = _label_app()
+    app._open_profile_spec = lambda: spec
+    assert favorites.favorite_target_label(app, "action:open_selected") == label
+    app.actions["open_selected"] = Action(
+        id="open_selected",
+        label="Go",
+        kind="builtin",
+        scope="target",
+        multi="joined",
+        source="overridden",
+    )
+    assert favorites.favorite_target_label(app, "open_selected") == "Go"
 
 
 def test_favorite_target_label_unknown_target_returns_self() -> None:

@@ -210,6 +210,8 @@ def favorite_target_label(app: Any, target: str) -> str:
     if value.startswith("tab."):
         return value.split(".", 1)[1]
     action_id = value.split(":", 1)[1] if value.startswith("action:") else value
+    if action_id == "open_selected":
+        return textual_ui_action_items.open_selected_label(app)
     for aid, label in app._valid_action_items():
         if aid == action_id:
             return app._label_plain(label)

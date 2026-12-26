@@ -155,6 +155,18 @@ def _builtin_label(action_id: str, fallback: str) -> str:
     return meta.default_label if meta is not None else fallback
 
 
+def open_selected_label(app: Any) -> str:
+    """Label of the open action: names where the open mode opens a project,
+    unless the config gives the action a label."""
+    action = app.actions.get("open_selected")
+    if action is not None and action.source == "overridden":
+        return action.label
+    spec = app._open_profile_spec()
+    if spec.get("backend") == "herdr":
+        return "Open (herdr)"
+    return "Open (tmux)" if spec.get("use_tmux") else "Open (shell)"
+
+
 _BULK_PREFLIGHT_KEYS = frozenset(
     {"archive", "restore", "pack", "unpack", "toggle_pack", "delete"}
 )

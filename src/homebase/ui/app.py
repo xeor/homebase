@@ -90,6 +90,7 @@ from ..core.constants import (
     LEVEL_WARN,
     MODE_ACTIVE,
     MODE_ARCHIVE,
+    OPEN_MODE_CONFIG,
     OPEN_MODE_PROFILES,
     PACKED_ARCHIVE_SUFFIX,
     PREVIEW_ENTRIES_LIMIT_MAX,
@@ -1178,7 +1179,10 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         }
         if self._target_rows():
             grouped[textual_ui_action_catalog.CATEGORY_TARGET].append(
-                ("open_selected", "[white]Open selected (default)[/]")
+                (
+                    "open_selected",
+                    f"[white]{self._esc(textual_ui_action_items.open_selected_label(self))}[/]",
+                )
             )
         custom_list_action_ids: set[str] = {
             action.id
@@ -3136,7 +3140,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         return True
 
     def _open_profile_spec(self) -> dict[str, object]:
-        profile = str(self.open_mode.get("profile", self.ctx.open_mode_config["profile"]))
+        profile = str(self.open_mode.get("profile", OPEN_MODE_CONFIG["profile"]))
         spec = next(
             (p for p in OPEN_MODE_PROFILES if str(p.get("id")) == profile), None
         )
