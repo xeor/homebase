@@ -7,9 +7,11 @@ from zoneinfo import ZoneInfo
 from textual.containers import Vertical
 from textual.widgets import Button, DataTable, Static
 
+from homebase.cache.api import cache_store_rows
 from homebase.core.config_editor import ConfigEditorScreen
 from homebase.ui.app import BApp
 from homebase.ui.context import UIContext
+from homebase.workspace.projects import project_row
 
 
 def _ctx(tmp_path) -> UIContext:
@@ -85,3 +87,35 @@ async def test_settings_editor_button_pushes_config_editor_screen(tmp_path) -> N
         assert isinstance(app.screen, ConfigEditorScreen)
         app.screen.dismiss(None)
         await pilot.pause()
+
+
+async def test_unchanged_side_panel_is_not_laid_out_again(tmp_path, monkeypatch) -> None:
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / ".base.yaml").write_text("tags: []\n", encoding="utf-8")
+    cache_store_rows(tmp_path, [project_row(tmp_path / "proj")], [])
+    app = BApp(tmp_path, ctx=_ctx(tmp_path))
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        updates: list[str] = []
+        real_update = Static.update
+
+        def update(self, *args, **kwargs) -> None:
+            updates.append(str(self.id))
+            real_update(self, *args, **kwargs)
+
+        monkeypatch.setattr(Static, "update", update)
+        app.side_main_tab = "selected"
+        for tab in ("overview", "events", "readme", "notes"):
+            app.side_selected_tab = tab
+            app._refresh_side()
+            updates.clear()
+            app._refresh_side()
+            assert (tab, updates) == (tab, [])
+
+        app.side_selected_tab = "readme"
+        app._refresh_side()
+        (tmp_path / "proj" / "README.md").write_text("# Hi\n", encoding="utf-8")
+        app._refresh_side()
+        assert app.query_one("#side_readme_edit", Button).display
+        assert not app.query_one("#side_readme_create", Button).display
+        assert app.side_tab_labels_shown["readme"] == ("README.md", True)

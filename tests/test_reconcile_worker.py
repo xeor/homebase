@@ -31,6 +31,8 @@ class _App:
         self.touched_removed: list[list[Path]] = []
         self.refresh_table_calls = 0
         self.refresh_side_calls = 0
+        self.side_main_tab = "info"
+        self.selected_path: Path | None = None
         self.queue_requests: list[tuple[str, str, list[Path], int]] = []
         self.invalidate_calls = 0
         self.cache_refreshes: list[tuple[str, bool]] = []

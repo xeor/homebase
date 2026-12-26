@@ -45,6 +45,9 @@ class _App:
         self.cache_owner = True
         self.refresh_table_calls = 0
         self.refresh_side_calls = 0
+        self.refresh_bar_calls = 0
+        self.side_main_tab = "selected"
+        self.selected_path: Path | None = Path("/tmp/p0")
 
     def query_one(self, *_args):
         if self.table is None:
@@ -86,6 +89,12 @@ class _App:
 
     def _refresh_side(self) -> None:
         self.refresh_side_calls += 1
+
+    def _refresh_wip_bar(self) -> None:
+        self.refresh_bar_calls += 1
+
+    def _refresh_search_display(self) -> None:
+        self.refresh_bar_calls += 1
 
     def _touch_rows_cache(self, rows) -> None:
         self.touched = list(rows)
@@ -364,3 +373,17 @@ def test_keep_known_dirty_only_on_the_same_branch_and_commit() -> None:
     fresh[2].git_ts = 99
     git_refresh.keep_known_dirty(fresh, known)
     assert [row.dirty for row in fresh] == ["*", "~", "~", "~", "~"]
+
+
+def test_side_panel_is_left_alone_when_another_project_changed() -> None:
+    app = _App()
+    app.selected_path = Path("/tmp/p9")
+    git_refresh.on_git_refresh_done(app, [(Path("/tmp/p1"), "main", "*", 5)])
+    assert (app.refresh_side_calls, app.refresh_bar_calls) == (0, 2)
+
+    git_refresh.on_git_refresh_done(app, [(Path("/tmp/p9"), "main", "*", 5)])
+    assert app.refresh_side_calls == 1
+
+    app.side_main_tab = "info"
+    git_refresh.on_git_refresh_done(app, [(Path("/tmp/p1"), "main", "*", 5)])
+    assert app.refresh_side_calls == 2

@@ -16,6 +16,7 @@ from ...cache.api import cache_db_path
 from ...core.models import ProjectRow
 from ...core.utils import fmt_age_short, fmt_age_short_from_iso, fmt_iso
 from ...workspace.projects import project_row
+from ..widgets import show_text
 
 
 def _one_line(text: str, *, max_len: int = 110) -> str:
@@ -450,6 +451,6 @@ def refresh_wip_bar(app: Any) -> None:
     rows = app._wip_rows_sorted()[:9]
     if rows:
         parts = [f"{idx}:{app._esc(row.name)}" for idx, row in enumerate(rows, start=1)]
-        bar.update("[bold yellow]WIP[/] [dim](alt+1..9)[/]  " + "  ".join(parts))
+        show_text(bar, "[bold yellow]WIP[/] [dim](alt+1..9)[/]  " + "  ".join(parts))
     else:
-        bar.update("[bold yellow]WIP[/] [dim](alt+1..9)[/]  -")
+        show_text(bar, "[bold yellow]WIP[/] [dim](alt+1..9)[/]  -")

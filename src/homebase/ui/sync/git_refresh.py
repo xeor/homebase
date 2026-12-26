@@ -14,6 +14,7 @@ from ...core.constants import WIDGET_PROJECTS
 from ...core.models import ProjectRow
 from ...core.utils import WIDGET_API_ERRORS
 from ...workspace.projects import git_info, refresh_row_caches
+from ..side.tabs import refresh_side_for_paths
 
 _NO_GIT = frozenset({"-", "?"})
 _UNKNOWN_DIRTY = frozenset({"~", "?"})
@@ -122,7 +123,7 @@ def start_git_refresh(app: Any, paths: list[Path], reason: str) -> None:
     app.git_refresh_next_due_at = app.git_refresh_last_ts + app._git_refresh_interval_s()
     try:
         app._refresh_table()
-        app._refresh_side()
+        refresh_side_for_paths(app, specs)
     except (*WIDGET_API_ERRORS, NoMatches):
         pass
 
@@ -173,6 +174,6 @@ def on_git_refresh_done(app: Any, updated: list[tuple[Path, str, str, int]]) -> 
         app._touch_rows_cache(touched)
     try:
         app._refresh_table()
-        app._refresh_side()
+        refresh_side_for_paths(app, [row.path for row in touched])
     except (*WIDGET_API_ERRORS, NoMatches):
         pass

@@ -10,7 +10,7 @@ from textual.app import ComposeResult
 from textual.coordinate import Coordinate
 from textual.message import Message
 from textual.suggester import Suggester
-from textual.widgets import DataTable, Markdown, MarkdownViewer
+from textual.widgets import DataTable, Markdown, MarkdownViewer, Static
 from textual.widgets.data_table import RowKey
 from textual.widgets.markdown import MarkdownBlock, MarkdownTableOfContents
 
@@ -107,6 +107,12 @@ class SafeDataTable(DataTable):
             super()._update_dimensions(row.key for row in added)
         else:
             super()._update_dimensions(())
+
+
+def show_text(widget: Static, text: str) -> None:
+    """``widget.update(text)`` without the new layout when it already shows it."""
+    if widget.content != text:
+        widget.update(text)
 
 
 def token_bounds(value: str) -> tuple[int, int, str]:

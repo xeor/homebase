@@ -16,6 +16,7 @@ from ...core.models import ProjectRow
 from ...core.utils import WIDGET_API_ERRORS
 from ...workspace.projects import project_row
 from ...workspace.rows import reconcile_queue_pop_next, reconcile_queue_push
+from ..side.tabs import refresh_side_for_paths
 
 
 def queue_reconcile_request(
@@ -207,9 +208,13 @@ def on_reconcile_rows_done(
             kind = mode_archive if is_under(path, base_dir / archive_dir_name) else mode_active
             app._record_reconcile_recent(kind, f"{path.name} [removed] ({reason})")
     if refreshed_rows or removed_paths:
+        changed = [*(row.path for row in refreshed_rows), *removed_paths]
+        shown = app.selected_path
         try:
             app._refresh_table()
-            app._refresh_side()
+            if app.selected_path != shown:
+                changed.append(app.selected_path)
+            refresh_side_for_paths(app, changed)
         except (*WIDGET_API_ERRORS, NoMatches):
             pass
     if failed > 0:

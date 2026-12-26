@@ -490,6 +490,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         hotbar_idx = _as_int(persisted.get(STATE_KEY_HOTBAR_SLOT_INDEX, 0), 0)
         self.hotbar_selected_index = max(0, hotbar_idx)
         self._cursor_moved_at = 0.0
+        self.side_tab_labels_shown: dict[str, tuple[str, bool]] = {}
         self.side_detail_row: Path | None = None
         self.side_git_text = ""
         self.side_files_text = ""

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shlex
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -17,37 +18,23 @@ from ...core.utils import (
 from ...workspace.project_info import project_info_text
 from ..query.notes_paths import render_notes_template
 from ..sync.last_commit import last_commit_text
-from ..widgets import ReadmeMarkdownViewer
+from ..widgets import ReadmeMarkdownViewer, show_text
 from .hooks_panel import render_hooks_panel
 
 
 def update_readme_tab_state(app: Any) -> None:
-    selected_tabs = app.query_one("#side_selected_tabs", Tabs)
-    readme_available = app._selected_readme_path() is not None
-    notes_available = app._selected_notes_path() is not None
-    for tab in selected_tabs.query(Tab):
-        tab_id = str(getattr(tab, "id", "") or "")
-        if tab_id not in {"readme", "notes"}:
-            continue
-        try:
-            tab.disabled = False
-        except WIDGET_API_ERRORS:
-            pass
-        try:
-            if tab_id == "readme":
-                tab.label = (
-                    Text("README.md", style=COLOR_DYNAMIC_FILE_HEX)
-                    if readme_available
-                    else Text("README.md", style="dim")
-                )
-            else:
-                tab.label = (
-                    Text("NOTES", style=COLOR_DYNAMIC_FILE_HEX)
-                    if notes_available
-                    else Text("NOTES", style="dim")
-                )
-        except WIDGET_API_ERRORS:
-            pass
+    """Dim the README and NOTES tabs of a project that has no such file."""
+    available = {
+        "readme": ("README.md", app._selected_readme_path() is not None),
+        "notes": ("NOTES", app._selected_notes_path() is not None),
+    }
+    if app.side_tab_labels_shown == available:
+        return
+    for tab in app.query_one("#side_selected_tabs", Tabs).query(Tab):
+        if tab.id in available:
+            label, exists = available[tab.id]
+            tab.label = Text(label, style=COLOR_DYNAMIC_FILE_HEX if exists else "dim")
+    app.side_tab_labels_shown = available
 
 
 def _format_message_line(app: Any, level: str, ts: str, msg: str, color_accent_hex: str) -> list[str]:
@@ -122,6 +109,7 @@ def _refresh_readme_tab(
             readme_view.document.update(placeholder)
             app.side_readme_rendered_text = placeholder
         readme_create_btn.display = True
+        readme_edit_btn.display = False
         return
     app.side_readme_source_path = readme_path
     readme_create_btn.display = False
@@ -217,6 +205,8 @@ def _refresh_notes_tab(
         pass
     if selected_notes is None:
         app.side_notes_source_path = None
+        notes_create_btn.display = False
+        notes_open_btn.display = False
         _update_notes_view(app, notes_view, "# Notes\n\nNo focused project.", None)
         return
     try:
@@ -291,7 +281,6 @@ def _selected_tab_lines(
             app, notes_view, notes_create_btn, notes_open_btn, level_warn=level_warn
         )
         return []
-    readme_create_btn.display = False
     if app.side_selected_tab == "git":
         return [app.side_git_text or "[dim]git details not loaded yet[/]"]
     if app.side_selected_tab == "events":
@@ -314,13 +303,14 @@ def refresh_side(app: Any, *, base_dir: Path, color_accent_hex: str, level_warn:
     readme_edit_btn = app.query_one("#side_readme_edit", Button)
     notes_create_btn = app.query_one("#side_notes_create", Button)
     notes_open_btn = app.query_one("#side_notes_open", Button)
-    _hide_all_side_buttons(
-        readme_create_btn,
-        readme_edit_btn,
-        notes_create_btn,
-        notes_open_btn,
-    )
     selected = app._selected_row()
+    # Buttons of the open tab are left to that tab: hiding and showing them
+    # again would lay out the panel each time.
+    open_tab = app.side_selected_tab if app.side_main_tab == "selected" and selected else ""
+    if open_tab != "readme":
+        _hide_all_side_buttons(readme_create_btn, readme_edit_btn)
+    if open_tab != "notes":
+        _hide_all_side_buttons(notes_create_btn, notes_open_btn)
     app._update_readme_tab_state()
 
     if app.side_main_tab == "info":
@@ -343,9 +333,19 @@ def refresh_side(app: Any, *, base_dir: Path, color_accent_hex: str, level_warn:
             level_warn=level_warn,
         )
 
-    side.update("\n".join(lines))
+    show_text(side, "\n".join(lines))
     app._refresh_wip_bar()
     app._refresh_search_display()
+
+
+def refresh_side_for_paths(app: Any, paths: Iterable[Path]) -> None:
+    """Refresh after a background change of ``paths``. The tabs of another
+    project cannot have changed: only the bars are updated then."""
+    if app.side_main_tab == "selected" and app.selected_path not in set(paths):
+        app._refresh_wip_bar()
+        app._refresh_search_display()
+        return
+    app._refresh_side()
 
 
 def run_notes_command(

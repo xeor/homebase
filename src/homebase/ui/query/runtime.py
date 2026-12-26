@@ -8,6 +8,7 @@ from textual.widgets import Static
 from ...core.constants import CURSOR_BG_HEX, CURSOR_FG_HEX, UI_QUERY_DEBOUNCE_S
 from ...filter.engine import STRUCTURED_TERM_RE
 from ...workspace.filter_compile import _FILTER_TOKEN_RE
+from ..widgets import show_text
 
 _CURSOR_STYLE = f"{CURSOR_FG_HEX} on {CURSOR_BG_HEX}"
 
@@ -368,11 +369,11 @@ def refresh_search_display(
             f"[bold {color_nav_hex}]c[/]lear "
             f"[bold {color_nav_hex}]u[/]ntagged"
         )
-    disp_left.update(text)
+    show_text(disp_left, text)
 
     targets = app._hotbar_slot_targets()
     if not targets:
-        disp_right.update("")
+        show_text(disp_right, "")
         return
     app._normalize_hotbar_index()
     parts: list[str] = [f"[bold {color_nav_hex}]HOTBAR[/] [dim]^@[/]:"]
@@ -389,4 +390,4 @@ def refresh_search_display(
             fallback = _HOTBAR_ROW_STYLE_EVEN if i % 2 == 0 else _HOTBAR_ROW_STYLE_ODD
             row_style = _hotbar_style_text(style, fallback)
             parts.append(f"[{row_style}]{cell}[/]")
-    disp_right.update("  ".join(parts))
+    show_text(disp_right, "  ".join(parts))
