@@ -246,6 +246,7 @@ from .sync import reconcile as textual_ui_reconcile
 from .sync import reconcile_worker as textual_ui_reconcile_worker
 from .sync import sync as textual_ui_sync
 from .sync import worktree_health as textual_ui_worktree_health
+from .sync.last_commit import LastCommitState
 from .system_commands_provider import get_homebase_system_commands_provider
 from .table import nav as textual_ui_table_nav
 from .table import row_helpers as textual_ui_row_helpers
@@ -617,6 +618,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self.cache_concurrency_drift_seen = 0
         self.cache_concurrency_last_event: object | None = None
         self.cache_concurrency_dismissed = False
+        self.last_commit = LastCommitState()
         self.detail_worker_running = False
         self.detail_worker_path: Path | None = None
         self.detail_worker_token = 0

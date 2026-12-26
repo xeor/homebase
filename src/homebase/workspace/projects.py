@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -14,6 +15,7 @@ import yaml
 from ..core import utils as core_utils
 from ..core.constants import (
     DATE_PREFIX_RE,
+    GIT_LAST_COMMIT_TIMEOUT_S,
     PACKED_ARCHIVE_SUFFIX,
     SIZE_REFRESH_EVERY_N,
     SUFFIXES,
@@ -199,6 +201,7 @@ def _next_available_alpha_name(
 
 _GIT_INFO_CACHE: dict[Path, tuple[int, str, str, int, str]] = {}
 _GIT_INFO_CACHE_MAX = 8192
+_COMMIT_ID_RE = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 
 
 def _resolve_git_dirs(path: Path) -> tuple[Path, Path] | None:
@@ -427,6 +430,35 @@ def git_info(
         path, sig, branch, git_ts, cached_side_dirty, include_dirty
     )
     return branch, dirty, git_ts
+
+
+def last_commit_signature(path: Path, repo_dir: str) -> str | None:
+    """Cheap id of the commit HEAD points at, read without starting git. None
+    when it cannot be read from the plain ref files."""
+    dirs = _resolve_git_dirs(_resolve_repo_path(path, repo_dir))
+    sig = _git_state_signature(*dirs) if dirs is not None else None
+    if sig is None:
+        return None
+    head = sig[1]
+    resolved = "@" in head if head.startswith("ref: ") else bool(_COMMIT_ID_RE.fullmatch(head))
+    return head if resolved else None
+
+
+def read_last_commit(path: Path, repo_dir: str) -> str:
+    """One line about the last commit. Starts git: keep off the UI thread."""
+    try:
+        return core_utils.run_out(
+            "git",
+            "-C",
+            str(_resolve_repo_path(path, repo_dir)),
+            "log",
+            "-1",
+            "--pretty=%h %ad %s",
+            "--date=iso-strict",
+            timeout=GIT_LAST_COMMIT_TIMEOUT_S,
+        )
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return "-"
 
 
 def classify_name(name: str) -> tuple[bool, bool, str | None]:

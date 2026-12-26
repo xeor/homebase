@@ -89,7 +89,7 @@ def normalize_filter_expression(expr: str, *, token_re: re.Pattern[str]) -> str:
     return " ".join(norm)
 
 
-def run_out(*cmd: str, check: bool = True) -> str:
+def run_out(*cmd: str, check: bool = True, timeout: float | None = None) -> str:
     p = subprocess.run(
         cmd,
         check=check,
@@ -97,6 +97,7 @@ def run_out(*cmd: str, check: bool = True) -> str:
         encoding="utf-8",
         errors="replace",
         capture_output=True,
+        timeout=timeout,
     )
     return p.stdout.strip()
 

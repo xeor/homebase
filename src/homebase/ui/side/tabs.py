@@ -16,6 +16,7 @@ from ...core.utils import (
 )
 from ...workspace.project_info import project_info_text
 from ..query.notes_paths import render_notes_template
+from ..sync.last_commit import last_commit_text
 from ..widgets import ReadmeMarkdownViewer
 from .hooks_panel import render_hooks_panel
 
@@ -249,6 +250,7 @@ def _selected_default_tab_lines(app: Any, selected: ProjectRow) -> list[str]:
             wip_hotkey=wip_slots.get(selected.path),
             include_meta_checks=not selected.archived,
             cached_meta_health=cached_health,
+            last_commit=last_commit_text(app, selected),
         )
     ]
     if selected.archived:

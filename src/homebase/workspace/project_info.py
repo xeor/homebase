@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import subprocess
 import time
 from typing import Any, Callable
 
@@ -256,23 +255,12 @@ def _cached_health_lines(
     return []
 
 
-def _last_commit_line(row: Any, run_out: Callable[..., str]) -> str:
-    repo_path = (row.path / row.repo_dir) if row.repo_dir else None
-    if repo_path is None or not (repo_path / ".git").exists():
+def _last_commit_line(row: Any, last_commit: str | None) -> str:
+    if not row.repo_dir or last_commit == "":
         return "[cyan]last commit[/]: "
-    try:
-        last_msg = run_out(
-            "git",
-            "-C",
-            str(repo_path),
-            "log",
-            "-1",
-            "--pretty=%h %ad %s",
-            "--date=iso-strict",
-        )
-    except (subprocess.SubprocessError, OSError, ValueError):
-        last_msg = "-"
-    return f"[cyan]last commit[/]: {_esc(_clean(last_msg or ''))}"
+    if last_commit is None:
+        return "[cyan]last commit[/]: [dim]loading...[/]"
+    return f"[cyan]last commit[/]: {_esc(_clean(last_commit))}"
 
 
 def build_project_info_text(
@@ -288,7 +276,7 @@ def build_project_info_text(
     property_display_lines: Callable[[list[str]], list[str]],
     base_meta_issues: Callable[[Any], list[tuple[str, str, str]]],
     load_base_data: Callable[[Any], dict[str, object]],
-    run_out: Callable[..., str],
+    last_commit: str | None,
     cached_meta_health: tuple[str, str] | None = None,
 ) -> str:
     now_ts = int(time.time())
@@ -334,7 +322,7 @@ def build_project_info_text(
         keys = ", ".join(sorted(data.keys())) if data else ""
         lines.append(f"[cyan]{base_marker_file} keys[/]: {_esc(keys)}")
 
-    lines.append(_last_commit_line(row, run_out))
+    lines.append(_last_commit_line(row, last_commit))
     return "\n".join(lines)
 
 
@@ -344,9 +332,12 @@ def project_info_text(
     wip_hotkey: int | None = None,
     include_meta_checks: bool = True,
     cached_meta_health: tuple[str, str] | None = None,
+    last_commit: str | None = None,
 ) -> str:
     """Convenience wrapper that wires the workspace's metadata helpers
-    into ``build_project_info_text``. Used by the UI side panels."""
+    into ``build_project_info_text``. Used by the UI side panels.
+
+    ``last_commit`` is None while it is still being read."""
     from ..core import utils as core_utils
     from ..core.constants import (
         BASE_MARKER_FILE,
@@ -371,6 +362,6 @@ def project_info_text(
         property_display_lines=property_display_lines,
         base_meta_issues=base_meta_issues,
         load_base_data=load_base_data,
-        run_out=core_utils.run_out,
+        last_commit=last_commit,
         cached_meta_health=cached_meta_health,
     )

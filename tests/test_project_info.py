@@ -42,7 +42,7 @@ def _build(row: Row, **overrides):
         property_display_lines=lambda _keys: [],
         base_meta_issues=lambda _path: [],
         load_base_data=lambda _path: {},
-        run_out=lambda *_args: "",
+        last_commit="",
     )
     kwargs.update(overrides)
     return project_info.build_project_info_text(row, **kwargs)
@@ -194,34 +194,16 @@ def test_build_project_info_renders_dirty_marker(tmp_path: Path) -> None:
     assert "*" in text
 
 
-def test_build_project_info_runs_git_log_for_repo_dir(tmp_path: Path) -> None:
-    repo = tmp_path / "proj"
-    (repo / "repo" / ".git").mkdir(parents=True)
-    row = Row(name="proj", path=repo, repo_dir="repo")
-    captured: dict[str, tuple[str, ...]] = {}
-
-    def fake_run(*args: str) -> str:
-        captured["args"] = args
-        return "abc123 2026-06-01 hello"
-
-    text = _build(row, run_out=fake_run)
-    assert "last commit" in text
-    assert "abc123" in text
-    assert "git" in captured["args"]
+def test_build_project_info_shows_the_last_commit(tmp_path: Path) -> None:
+    row = Row(name="proj", path=tmp_path / "proj", repo_dir="repo")
+    assert "abc123 2026-06-01 hello" in _build(row, last_commit="abc123 2026-06-01 hello")
 
 
-def test_build_project_info_handles_git_log_failure(tmp_path: Path) -> None:
-    import subprocess as sp
-
-    repo = tmp_path / "proj"
-    (repo / "repo" / ".git").mkdir(parents=True)
-    row = Row(name="proj", path=repo, repo_dir="repo")
-
-    def boom(*_args: str) -> str:
-        raise sp.SubprocessError("nope")
-
-    text = _build(row, run_out=boom)
-    assert "last commit" in text
+def test_build_project_info_marks_a_last_commit_that_is_still_read(tmp_path: Path) -> None:
+    row = Row(name="proj", path=tmp_path / "proj", repo_dir="repo")
+    assert "loading..." in _build(row, last_commit=None).splitlines()[-1]
+    row.repo_dir = ""
+    assert "loading..." not in _build(row, last_commit=None)
 
 
 def test_build_project_info_renders_cached_timestamps(tmp_path: Path) -> None:
