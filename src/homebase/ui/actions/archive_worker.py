@@ -4,13 +4,13 @@ import json
 import sqlite3
 import subprocess
 import threading
-import time
 from pathlib import Path
 from typing import Any, Callable
 
 import yaml
 
 from ...core.models import ArchiveActionOutcome, ProjectRow
+from .bulk_worker import begin_action_worker, end_action_worker
 
 
 def start_archive_action_worker(
@@ -26,16 +26,7 @@ def start_archive_action_worker(
         app._log("archive action worker is already running", "warn")
         app._refresh_side()
         return
-    app.action_worker_running = True
-    app.action_worker_action = action
-    app.action_worker_total = len(paths)
-    app.action_worker_done = 0
-    app.action_worker_current = ""
-    app.action_worker_stage = "queued"
-    app.action_worker_command = ""
-    app.action_worker_started_ts = int(time.time())
-    app._busy_start(f"running {action} on target")
-    app._worker_debug(f"archive worker start: action={action} items={len(paths)}")
+    begin_action_worker(app, action, len(paths))
     app._refresh_side()
 
     def worker() -> None:
@@ -144,15 +135,7 @@ def on_archive_action_worker_progress(
 
 
 def on_archive_action_worker_done(app: Any, outcome: ArchiveActionOutcome) -> None:
-    app.action_worker_done = outcome.total
-    app.action_worker_current = ""
-    app.action_worker_running = False
-    app.action_worker_action = ""
-    app.action_worker_total = 0
-    app.action_worker_started_ts = 0
-    app.action_worker_stage = ""
-    app.action_worker_command = ""
-    app._busy_stop()
+    end_action_worker(app)
 
     for level, msg in outcome.logs:
         app._log(msg, level)

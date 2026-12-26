@@ -61,6 +61,11 @@ def _apply_rows(app: Any, loaded: LoadedRows) -> bool:
     active, archived, refreshed = loaded
     if not active and not archived:
         return False
+    # A delete or archive in progress already took its rows out of the table.
+    leaving = app.action_worker_leaving
+    if leaving:
+        active = [row for row in active if row.path not in leaving]
+        archived = [row for row in archived if row.path not in leaving]
     app.active_rows = active
     app.archived_rows = archived
     app._invalidate_current_rows_cache()

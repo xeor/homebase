@@ -131,7 +131,6 @@ from ..core.models import (
     ManagedProcess,
     PaneRef,
     ProjectRow,
-    RestoreTargetExistsError,
 )
 from ..core.utils import WIDGET_API_ERRORS, fmt_ymd
 from ..herdr import panes as herdr_panes
@@ -225,7 +224,6 @@ from .screens.filter_query import (
 )
 from .screens.new_project import NewProjectScreen  # noqa: F401
 from .screens.panes import PaneChoiceScreen
-from .screens.restore import RestorePathScreen
 from .screens.tag_plan import TagPlanScreen  # noqa: F401
 from .side import content as textual_ui_side_content
 from .side import effects as textual_ui_side_effects
@@ -598,6 +596,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self.tag_sync_pending = False
         self.tag_sync_pending_reason = ""
         self.action_worker_running = False
+        self.action_worker_leaving: frozenset[Path] = frozenset()
         self.action_worker_action = ""
         self.action_worker_total = 0
         self.action_worker_done = 0
@@ -3055,166 +3054,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         except OSError as exc:
             return False, str(exc)
         return True, ""
-
-    def _process_next_restore(self) -> None:
-        if not self.pending_restore_queue:
-            self._busy_stop()
-            self._request_tag_sync("restore batch")
-            self._refresh_data()
-            self.selected_path = None
-            self._refresh_table()
-            self._log(
-                f"restore finished: ok={self.pending_restore_ok}, failed={self.pending_restore_failed}",
-                "info",
-            )
-            self._refresh_side()
-            return
-
-        path = self.pending_restore_queue[0]
-        restore_target = archived_restore_target(self.base_dir, path)
-        ok_note, note_reason, old_note_path, new_note_path, rendered_note_cmd = self._restore_note_sync_precheck(
-            path,
-            restore_target,
-        )
-        if not ok_note:
-            self._log(f"restore skipped for {path.name}: {note_reason}", "warn")
-            self.notify(f"Restore skipped: {note_reason}", severity="warning")
-            self.pending_restore_failed += 1
-            self.multi_selected.discard(path)
-            self.pending_restore_queue.pop(0)
-            self._process_next_restore()
-            return
-        try:
-            restored = archive_restore_internal(self.base_dir, path, sync_tags=False)
-            note_ok, note_err = self._sync_note_after_restore(old_note_path, new_note_path, rendered_note_cmd)
-            if not note_ok:
-                raise ValueError(f"note sync failed ({note_err})")
-            self._log(f"restored: {path.name} -> {restored}", "info")
-            self.pending_restore_ok += 1
-            self._remove_paths_local([path])
-            try:
-                restored_row = project_row(restored, archived=False)
-                self._upsert_row_local(restored_row)
-                self._touch_rows_cache([restored_row], removed=[path])
-            except (
-                OSError,
-                ValueError,
-                TypeError,
-                subprocess.SubprocessError,
-                sqlite3.Error,
-            ):
-                pass
-            self.multi_selected.discard(path)
-            self.pending_restore_queue.pop(0)
-            self._process_next_restore()
-        except RestoreTargetExistsError as exc:
-            self._busy_stop()
-            self.push_screen(
-                SingleChoiceScreen(
-                    f"Restore conflict for {path.name}",
-                    [
-                        ("skip", "skip this item"),
-                        ("other", "restore to another location"),
-                    ],
-                ),
-                lambda choice, conflict=exc: self._on_restore_conflict_choice(
-                    choice, conflict
-                ),
-            )
-        except ValueError as exc:
-            self._log(f"restore failed for {path.name}: {exc}", "error")
-            self.pending_restore_failed += 1
-            self.multi_selected.discard(path)
-            self.pending_restore_queue.pop(0)
-            self._process_next_restore()
-
-    def _on_restore_conflict_choice(
-        self, choice: str | None, exc: RestoreTargetExistsError
-    ) -> None:
-        if not self.pending_restore_queue:
-            return
-        path = self.pending_restore_queue[0]
-        if choice == "other":
-            self.push_screen(
-                RestorePathScreen(exc.target, self.base_dir),
-                lambda target: self._on_restore_other_target(target, path),
-            )
-            return
-
-        self._log(f"restore skipped for {path.name}: target exists", "warn")
-        self.pending_restore_failed += 1
-        self.multi_selected.discard(path)
-        self.pending_restore_queue.pop(0)
-        self._busy_start("restoring target items")
-        self._process_next_restore()
-
-    def _on_restore_other_target(
-        self, target: Path | None, archived_path: Path
-    ) -> None:
-        if not self.pending_restore_queue:
-            return
-        if target is None:
-            self._log(
-                f"restore skipped for {archived_path.name}: no alternate target",
-                "warn",
-            )
-            self.pending_restore_failed += 1
-            self.multi_selected.discard(archived_path)
-            self.pending_restore_queue.pop(0)
-            self._busy_start("restoring target items")
-            self._process_next_restore()
-            return
-
-        ok_note, note_reason, old_note_path, new_note_path, rendered_note_cmd = self._restore_note_sync_precheck(
-            archived_path,
-            target,
-        )
-        if not ok_note:
-            self._log(f"restore skipped for {archived_path.name}: {note_reason}", "warn")
-            self.notify(f"Restore skipped: {note_reason}", severity="warning")
-            self.pending_restore_failed += 1
-            self.multi_selected.discard(archived_path)
-            self.pending_restore_queue.pop(0)
-            self._busy_start("restoring target items")
-            self._process_next_restore()
-            return
-
-        try:
-            self._busy_start("restoring target items")
-            restored = archive_restore_internal(
-                self.base_dir,
-                archived_path,
-                target_override=target,
-                sync_tags=False,
-            )
-            note_ok, note_err = self._sync_note_after_restore(old_note_path, new_note_path, rendered_note_cmd)
-            if not note_ok:
-                raise ValueError(f"note sync failed ({note_err})")
-            self._log(f"restored: {archived_path.name} -> {restored}", "info")
-            self.pending_restore_ok += 1
-            self._remove_paths_local([archived_path])
-            try:
-                restored_row = project_row(restored, archived=False)
-                self._upsert_row_local(restored_row)
-                self._touch_rows_cache([restored_row], removed=[archived_path])
-            except (
-                OSError,
-                ValueError,
-                TypeError,
-                subprocess.SubprocessError,
-                sqlite3.Error,
-            ):
-                pass
-        except ValueError as exc:
-            self._log(f"restore failed for {archived_path.name}: {exc}", "error")
-            self.pending_restore_failed += 1
-        finally:
-            self._busy_stop()
-
-        self.multi_selected.discard(archived_path)
-        self.pending_restore_queue.pop(0)
-        self._busy_start("restoring target items")
-        self._process_next_restore()
 
     def _jump_to_pane(self, pane: PaneRef) -> bool:
         if pane.source == herdr_panes.HERDR_SOURCE:

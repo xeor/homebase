@@ -10,7 +10,10 @@ from ...core.models import HookTarget, ProjectRow
 from ...hooks import runtime as hooks_runtime
 from ...hooks.snapshot import snapshot_target
 from ...metadata.api import load_base_data
+from ..runtime_feedback import critical_job_active, critical_job_label
 from . import note_sync as note_sync_actions
+from .bulk_worker import start_bulk_worker
+from .restore import start_restore_queue
 
 
 def _notify_warning(app: Any, message: str) -> None:
@@ -50,7 +53,9 @@ def _archive_note_sync_with_rollback(
         return False
 
     try:
-        archived_row = app._build_archived_row_from_entry(archived_path)
+        archived_row = app._build_archived_row_from_entry(
+            archived_path, keep_size_of=source_row
+        )
         new_note_path = resolve_notes(archived_row)
     except (OSError, ValueError, TypeError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
         app._log(f"archive note sync failed for {source_path.name}: {exc}", "error")
@@ -143,9 +148,16 @@ class _BulkState:
     upsert_rows: list[ProjectRow] = field(default_factory=list)
 
 
-def _safe_build_archived_row(app: Any, path: Path, errors: tuple) -> ProjectRow | None:
+def _known_row(app: Any, path: Path) -> ProjectRow | None:
+    hit = app._find_row(path)
+    return None if hit is None else hit[0][hit[1]]
+
+
+def _safe_build_archived_row(
+    app: Any, path: Path, errors: tuple, *, keep_size_of: ProjectRow | None = None
+) -> ProjectRow | None:
     try:
-        return app._build_archived_row_from_entry(path)
+        return app._build_archived_row_from_entry(path, keep_size_of=keep_size_of)
     except errors:
         return None
 
@@ -160,7 +172,10 @@ def _action_archive(app: Any, path: Path, cb: _BulkCallbacks) -> tuple[bool, Pat
     ):
         return False, None, None
     app._log(f"archived: {path.name} -> {dest}", "info")
-    return True, path, _safe_build_archived_row(app, dest, cb.row_build_errors)
+    row = _safe_build_archived_row(
+        app, dest, cb.row_build_errors, keep_size_of=_known_row(app, path)
+    )
+    return True, path, row
 
 
 def _action_restore(app: Any, path: Path, cb: _BulkCallbacks) -> tuple[bool, Path | None, ProjectRow | None]:
@@ -202,7 +217,9 @@ def _action_deworktree(app: Any, path: Path, cb: _BulkCallbacks) -> tuple[bool, 
     cb.deworktree_internal(app.base_dir, path)
     app._log(f"deworktreed: {path.name}", "info")
     try:
-        return True, None, cb.project_row(path, archived=False)
+        return True, None, cb.project_row(
+            path, archived=False, keep_size_of=_known_row(app, path)
+        )
     except cb.row_build_errors:
         return True, None, None
 
@@ -223,15 +240,14 @@ _RENAME_META_ROW_ERRORS = (
 
 def _rename_meta_upsert(app: Any, path: Path, cb: _BulkCallbacks) -> ProjectRow | None:
     try:
-        cur = app._find_row(path)
-        if cur is not None:
-            rws, ridx = cur
-            cur_row = rws[ridx]
+        cur_row = _known_row(app, path)
+        if cur_row is not None:
             return cb.project_row(
                 path,
                 archived=cur_row.archived,
                 restore_target=cur_row.restore_target,
                 archived_ts=cur_row.archived_ts,
+                keep_size_of=cur_row,
             )
         return cb.project_row(path, archived=False)
     except _RENAME_META_ROW_ERRORS:
@@ -260,6 +276,10 @@ _ACTION_HANDLERS: dict[str, Callable[[Any, Path, _BulkCallbacks], tuple[bool, Pa
 }
 
 
+# These can take seconds for a large project.
+_THREADED_ACTIONS = frozenset({"archive", "delete"})
+
+
 def _run_one(
     app: Any,
     action: str,
@@ -274,7 +294,7 @@ def _run_one(
         return
     try:
         success, removed, upsert = handler(app, path, cb)
-    except ValueError as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         state.failed += 1
         app._log(f"{action} failed for {path.name}: {exc}", "error")
         return
@@ -409,11 +429,7 @@ def _maybe_handle_async_action(
     """Restore + pack/unpack/toggle_pack are dispatched to async workers.
     Return True if handled (caller must return)."""
     if action == "restore":
-        app.pending_restore_queue = list(runnable_paths)
-        app.pending_restore_ok = 0
-        app.pending_restore_failed = 0
-        app._busy_start("restoring target items")
-        app._process_next_restore()
+        start_restore_queue(app, runnable_paths)
         return True
     if action in {"pack", "unpack", "toggle_pack"}:
         app._start_archive_action_worker(action, list(runnable_paths))
@@ -448,6 +464,11 @@ def on_confirm_bulk(
     if not cont:
         return
 
+    if critical_job_active(app):
+        app._log(f"{action} not started: {critical_job_label(app)} is still running", "warn")
+        app._refresh_side()
+        return
+
     if _maybe_handle_async_action(app, action, runnable_paths):
         return
 
@@ -471,6 +492,18 @@ def on_confirm_bulk(
         deworktree_internal=deworktree_internal,
     )
     state = _BulkState()
+    if action in _THREADED_ACTIONS:
+        start_bulk_worker(
+            app,
+            action,
+            runnable_paths,
+            run_one=lambda thread_app, path: _run_one(thread_app, action, path, cb, state),
+            finish=lambda: _finalize_bulk(
+                app, action, state, delete_targets, removed_snapshots
+            ),
+        )
+        return
+
     app._busy_start(f"running {action} on target")
     try:
         for path in runnable_paths:

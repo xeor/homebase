@@ -11,6 +11,8 @@ class _AppStub:
         self.logs: list[tuple[str, str]] = []
         self.refreshed_side = 0
         self.base_dir = Path("/tmp/base")
+        self.action_worker_running = False
+        self.pending_restore_queue: list[Path] = []
 
     def _log(self, msg: str, level: str) -> None:
         self.logs.append((level, msg))

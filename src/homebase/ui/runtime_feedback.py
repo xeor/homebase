@@ -246,7 +246,8 @@ def critical_job_active(app: Any) -> bool:
 
 def critical_job_label(app: Any) -> str:
     if app.action_worker_running:
-        return f"archive {app.action_worker_action}"
+        action = str(app.action_worker_action)
+        return action if action in {"archive", "delete"} else f"archive {action}"
     if app.pending_restore_queue:
         return "restore batch"
     return ""

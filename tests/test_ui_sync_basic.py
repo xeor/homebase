@@ -151,6 +151,7 @@ def _make_cache_app(**overrides: object) -> SimpleNamespace:
         cache_last_refresh_ts=0,
         active_rows=[],
         archived_rows=[],
+        action_worker_leaving=frozenset(),
         logged_errors=[],
     )
 
@@ -299,3 +300,14 @@ def test_start_reload_rows_logs_a_failed_read(tmp_path: Path, monkeypatch) -> No
     assert app.rows_reload_running is False
     assert app.applied == 0
     assert app.logged_errors == [("cache_reload", "cache reload failed: OSError: disk")]
+
+
+def test_reload_leaves_out_projects_that_are_being_removed(
+    tmp_path: Path, monkeypatch
+) -> None:
+    going, staying = SimpleNamespace(path=tmp_path / "a"), SimpleNamespace(path=tmp_path / "b")
+    app = _make_reload_app(monkeypatch, [([going, staying], [], 7)])
+    app.action_worker_leaving = frozenset({going.path})
+    _start_reload(app, tmp_path)
+    _HeldThread.held.pop().run()
+    assert app.active_rows == [staying]
