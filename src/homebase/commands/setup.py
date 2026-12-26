@@ -7,7 +7,12 @@ from ..config.prefs import nested_discovery_enabled, set_nested_discovery_enable
 from ..core import nested as nested_utils
 from ..core import prompting, setup_tools
 from ..core import utils as core_utils
-from ..core.constants import ARCHIVE_DIR_NAME, BASE_MARKER_FILE, TMUX_BIN_CANDIDATES
+from ..core.constants import (
+    ARCHIVE_DIR_NAME,
+    BASE_MARKER_FILE,
+    GIT_SCAN_WORKERS,
+    TMUX_BIN_CANDIDATES,
+)
 from ..core.models import ProjectRow
 from ..workspace import discovery_helpers
 from ..workspace.rows import sort_rows
@@ -159,6 +164,28 @@ def cmd_tags_ls(base_dir: Path) -> int:
     return commands_basic.cmd_tags_ls(base_dir, load_rows=_load_cached_rows)
 
 
+def _enrich_git(rows: list) -> None:
+    """Update branch, dirty and git_ts of ``rows`` from git, several at a time."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ..workspace.projects import git_info
+
+    def probe(row: ProjectRow) -> tuple[str, str, int] | None:
+        try:
+            return git_info(row.path, include_dirty=True)
+        except (OSError, ValueError):
+            return None
+
+    with ThreadPoolExecutor(max_workers=GIT_SCAN_WORKERS) as pool:
+        infos = list(pool.map(probe, rows))
+    for row, info in zip(rows, infos, strict=True):
+        if info is None:
+            continue
+        row.branch, row.dirty = info[:2]
+        if info[2]:
+            row.git_ts = info[2]
+
+
 def cmd_ls(
     base_dir: Path,
     *,
@@ -177,20 +204,6 @@ def cmd_ls(
 ) -> int:
     from ..cache.api import cache_load_rows
     from ..workspace.filter_compile import compile_filter_expr
-    from ..workspace.projects import git_info
-
-    def _enrich_git(rows: list) -> None:
-        # Live re-probe — the slow path the user explicitly asked for
-        # via --git. Updates branch/dirty/git_ts in-place on the rows.
-        for row in rows:
-            try:
-                branch, dirty, git_ts = git_info(row.path, include_dirty=True)
-            except (OSError, ValueError):
-                continue
-            row.branch = branch
-            row.dirty = dirty
-            if git_ts:
-                row.git_ts = git_ts
 
     return commands_basic.cmd_ls(
         base_dir,

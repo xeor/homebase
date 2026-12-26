@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -141,3 +142,28 @@ def test_prompt_yes_no_no_path(monkeypatch) -> None:
         lambda prompt, **kw: "n",
     )
     assert commands_setup._prompt_yes_no("ok?", default=False) is False
+
+
+def test_enrich_git_updates_rows_at_the_same_time(monkeypatch, tmp_path) -> None:
+    both_started = threading.Barrier(2, timeout=5)
+
+    def git_info(path, *, include_dirty):
+        assert include_dirty
+        if path.name == "broken":
+            raise OSError("no git")
+        both_started.wait()
+        return f"branch-{path.name}", "*", 0 if path.name == "a" else 7
+
+    monkeypatch.setattr("homebase.workspace.projects.git_info", git_info)
+    rows = [
+        SimpleNamespace(path=tmp_path / name, branch="old", dirty="", git_ts=3)
+        for name in ("a", "broken", "b")
+    ]
+
+    commands_setup._enrich_git(rows)
+
+    assert [(r.branch, r.dirty, r.git_ts) for r in rows] == [
+        ("branch-a", "*", 3),
+        ("old", "", 3),
+        ("branch-b", "*", 7),
+    ]
