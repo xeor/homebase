@@ -234,8 +234,10 @@ def archive_move_internal(
     # ``base/`` — 10+ seconds on a real workspace). We follow up with
     # a targeted cleanup that only touches symlinks pointing at the
     # path we just moved.
+    children: dict[str, list[Path]] | None = None
     if not allow_worktree_children:
-        blockers = worktree_paths.find_worktree_children(base_dir, src.name)
+        children = worktree_paths.worktree_children(base_dir)
+        blockers = children.get(src.name, [])
         if blockers:
             names = ", ".join(b.name for b in blockers)
             raise ValueError(
@@ -253,7 +255,11 @@ def archive_move_internal(
         sync_tags_if_needed=_archive_sync_tags_if_needed,
         sync_tags=False,
     )
-    worktree_paths.repair_after_move(base_dir, dst)
+    worktree_paths.repair_after_move(
+        base_dir,
+        dst,
+        children=None if children is None else children.get(dst.name, []),
+    )
     if sync_tags:
         cleanup_tag_symlinks_pointing_at(base_dir, src_resolved)
     cache_move_opened_ts(base_dir, src, dst)

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ...core.models import ProjectRow
-from ...workspace.worktree_paths import find_worktree_children
+from ...workspace.worktree_paths import worktree_children
 from ..screens.choices import SingleChoiceScreen
 from ..screens.rename import RenameInputScreen
 from .dispatch import dispatch_action
@@ -277,12 +277,13 @@ def on_pick_actions(app: Any, value: str | None) -> None:
 
     def _parent_targets_with_children(target_rows: list[ProjectRow]) -> list[tuple[ProjectRow, list[Path]]]:
         out: list[tuple[ProjectRow, list[Path]]] = []
+        by_parent = worktree_children(app.base_dir)
         for row in target_rows:
             if getattr(row, "archived", False):
                 continue
             if getattr(row, "worktree_of", ""):
                 continue
-            children = find_worktree_children(app.base_dir, row.name)
+            children = by_parent.get(row.name)
             if children:
                 out.append((row, children))
         return out

@@ -9,7 +9,11 @@ from homebase.cli.parser import build_cli_parser
 from homebase.commands.archive import archive_move_internal
 from homebase.metadata.api import load_base_worktree
 from homebase.workspace.new import cmd_new
-from homebase.workspace.worktree_paths import find_worktree_children, move_project
+from homebase.workspace.worktree_paths import (
+    find_worktree_children,
+    move_project,
+    worktree_children,
+)
 
 
 def _run_new(base: Path, cwd: Path, args: list[str]) -> int:
@@ -109,3 +113,40 @@ def test_find_worktree_children_returns_paths_for_parent(tmp_path: Path) -> None
     names = sorted(c.name for c in children)
     assert names == ["foo-a", "foo-b"]
     assert find_worktree_children(tmp_path, "bar") == []
+
+
+def test_worktree_children_groups_by_parent_and_skips_other_folders(tmp_path: Path) -> None:
+    def child(folder: Path, of: str) -> None:
+        folder.mkdir(parents=True)
+        (folder / ".base.yaml").write_text(
+            f"worktree:\n  of: {of}\n  branch: x\n", encoding="utf-8"
+        )
+
+    for name, of in (("foo-b", "foo"), ("foo-a", "foo"), ("bar-a", "bar"), (".hidden", "foo")):
+        child(tmp_path / name, of)
+    child(tmp_path / "_archive", "foo")
+    (tmp_path / "file").write_text("x", encoding="utf-8")
+
+    assert worktree_children(tmp_path) == {
+        "foo": [tmp_path / "foo-a", tmp_path / "foo-b"],
+        "bar": [tmp_path / "bar-a"],
+    }
+    assert worktree_children(tmp_path / "missing") == {}
+
+
+def test_archive_looks_for_worktrees_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("foo", "other"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / ".base.yaml").write_text("tags: []\n", encoding="utf-8")
+    scans: list[Path] = []
+
+    def counted(base: Path) -> dict[str, list[Path]]:
+        scans.append(base)
+        return worktree_children(base)
+
+    monkeypatch.setattr("homebase.workspace.worktree_paths.worktree_children", counted)
+
+    assert archive_move_internal(tmp_path, tmp_path / "foo", sync_tags=False).is_dir()
+    assert scans == [tmp_path]

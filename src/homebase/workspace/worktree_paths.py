@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -47,16 +48,20 @@ def move_project(base_dir: Path, old: Path, new: Path) -> None:
             )
 
 
-def repair_after_move(base_dir: Path, new_path: Path) -> None:
+def repair_after_move(
+    base_dir: Path, new_path: Path, *, children: list[Path] | None = None
+) -> None:
     """Re-anchor worktree pointers after a project at ``new_path``
-    has just been moved/renamed. Safe to call on plain projects (no-op)."""
+    has just been moved/renamed. Safe to call on plain projects (no-op).
+    ``children`` are the worktrees of that name when already looked up."""
     block = load_base_worktree(new_path)
     repo_dir = load_base_repo_dir(new_path) or "repo"
     if block is not None:
         _repair_worktree_pointers(new_path / repo_dir)
         _rewrite_worktree_meta(new_path)
         return
-    children = find_worktree_children(base_dir, new_path.name)
+    if children is None:
+        children = find_worktree_children(base_dir, new_path.name)
     if children:
         _repair_worktree_pointers(new_path / repo_dir)
         new_parent_repo = new_path / repo_dir
@@ -68,21 +73,28 @@ def repair_after_move(base_dir: Path, new_path: Path) -> None:
             )
 
 
-def find_worktree_children(base_dir: Path, parent_name: str) -> list[Path]:
-    if not base_dir.is_dir() or not parent_name:
-        return []
-    out: list[Path] = []
-    for entry in sorted(base_dir.iterdir(), key=lambda p: p.name):
-        if not entry.is_dir():
-            continue
-        if entry.name.startswith(".") or entry.name in {"_archive", "_tags"}:
-            continue
-        block = load_base_worktree(entry)
-        if block is None:
-            continue
-        if block.get("of") == parent_name:
-            out.append(entry)
+def worktree_children(base_dir: Path) -> dict[str, list[Path]]:
+    """Worktree projects by the name of the project they belong to."""
+    if not base_dir.is_dir():
+        return {}
+    with os.scandir(base_dir) as entries:
+        names = sorted(
+            entry.name
+            for entry in entries
+            if not entry.name.startswith(".")
+            and entry.name not in {"_archive", "_tags"}
+            and entry.is_dir()
+        )
+    out: dict[str, list[Path]] = {}
+    for name in names:
+        block = load_base_worktree(base_dir / name)
+        if block is not None:
+            out.setdefault(block["of"], []).append(base_dir / name)
     return out
+
+
+def find_worktree_children(base_dir: Path, parent_name: str) -> list[Path]:
+    return worktree_children(base_dir).get(parent_name, []) if parent_name else []
 
 
 def _repair_worktree_pointers(repo: Path) -> None:
@@ -125,4 +137,9 @@ def _rewrite_child_meta(child: Path, *, new_parent_name: str, new_parent_path: s
     )
 
 
-__all__ = ["move_project", "find_worktree_children", "repair_after_move"]
+__all__ = [
+    "find_worktree_children",
+    "move_project",
+    "repair_after_move",
+    "worktree_children",
+]
