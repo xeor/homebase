@@ -275,3 +275,23 @@ def test_grouping_only_rule_has_default_style(tmp_path: Path) -> None:
     assert out.style_spec.startswith("#")
     assert out.matched_rule == "^prio:"
     assert tag_rules.direct_parents("prio:p0", base) == ("priority",)
+
+
+# ---- Compiled rules ------------------------------------------------
+
+
+def test_compiled_rules_survive_an_unrelated_config_change(tmp_path: Path) -> None:
+    rules = [{"match": "^work$", "color": "#abcdef"}]
+    base = _setup_base(tmp_path, rules)
+    first = tag_rules._load_rules(base)
+    save_global_config_dict(base, {"tag_rules": rules, "ui": {"sort": "name"}})
+    assert tag_rules._load_rules(base) is first
+    save_global_config_dict(base, {"tag_rules": [{"match": "^work$", "color": "#123456"}]})
+    assert tag_rules._load_rules(base) is not first
+    assert tag_rules.resolve_for_display("work", base).style_spec == "#123456"
+
+
+def test_lookup_does_not_hash_the_rules(tmp_path: Path) -> None:
+    base = _setup_base(tmp_path, [{"match": "^work$", "color": "#abcdef"}])
+    rule_set = tag_rules._load_rules(base)
+    assert hash(rule_set) == object.__hash__(rule_set)

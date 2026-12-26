@@ -37,17 +37,17 @@ will use these later for ``##parent`` searches; this module is the
 foundation — purely data, no UI.
 
 Both layers are cached:
-* Rules are compiled once per :func:`config.store.load_global_config_dict`
-  return value (``id(config_dict)`` keys the cache, so a fresh read
-  produces a fresh compilation).
-* All public queries are ``lru_cache``-ed keyed on the compiled
-  rules tuple — when rules change, the new tuple is a new cache key
-  and stale entries simply don't get hit.
+* Rules are compiled into one :class:`_RuleSet` per base folder. It is
+  kept until the ``tag_rules:`` content changes, so other writes to the
+  config file (saved UI state) do not throw it away.
+* All public queries are ``lru_cache``-ed keyed on that object, which
+  hashes by identity: a lookup does not depend on the number of rules.
 """
 
 from __future__ import annotations
 
 import colorsys
+import copy
 import functools
 import hashlib
 import re
@@ -111,7 +111,19 @@ class ResolvedTagStyle:
 
 # ---- Rule compilation ----------------------------------------------
 
-_RULES_BY_CONFIG_ID: dict[int, tuple[TagRule, ...]] = {}
+@dataclass(frozen=True, eq=False)
+class _RuleSet:
+    rules: tuple[TagRule, ...]
+
+
+@dataclass
+class _Compiled:
+    config: dict[str, Any]
+    raw: Any  # copy of the ``tag_rules:`` value the rules were built from
+    rule_set: _RuleSet
+
+
+_COMPILED: dict[Path, _Compiled] = {}
 
 
 def _coerce_style(entry: dict[str, Any]) -> TagStyle:
@@ -169,29 +181,31 @@ def _compile_rule(entry: Any) -> TagRule | None:
     )
 
 
-def _load_rules(base_dir: Path) -> tuple[TagRule, ...]:
+def _load_rules(base_dir: Path) -> _RuleSet:
     cfg = load_global_config_dict(base_dir)
-    key = id(cfg)
-    cached = _RULES_BY_CONFIG_ID.get(key)
-    if cached is not None:
-        return cached
-    raw = cfg.get(_CONFIG_KEY) if isinstance(cfg, dict) else None
+    cached = _COMPILED.get(base_dir)
+    if cached is not None and cached.config is cfg:
+        return cached.rule_set
+    raw = cfg.get(_CONFIG_KEY)
+    if cached is not None and cached.raw == raw:
+        cached.config = cfg
+        return cached.rule_set
     rules: list[TagRule] = []
     if isinstance(raw, list):
         for entry in raw:
             rule = _compile_rule(entry)
             if rule is not None:
                 rules.append(rule)
-    out = tuple(rules)
-    _RULES_BY_CONFIG_ID[key] = out
-    return out
+    rule_set = _RuleSet(tuple(rules))
+    _COMPILED[base_dir] = _Compiled(cfg, copy.deepcopy(raw), rule_set)
+    return rule_set
 
 
 def clear_tag_rules_cache() -> None:
     """Drop every cached rule + resolution. Pair with
     :func:`config.store.clear_global_config_cache` when you edit the
     YAML programmatically (e.g. in tests)."""
-    _RULES_BY_CONFIG_ID.clear()
+    _COMPILED.clear()
     hash_tag_color.cache_clear()
     _resolve_cached.cache_clear()
     _direct_parents_cached.cache_clear()
@@ -214,9 +228,9 @@ def hash_tag_color(tag: str) -> str:
 
 
 @functools.lru_cache(maxsize=8192)
-def _resolve_cached(rules: tuple[TagRule, ...], tag: str) -> ResolvedTagStyle:
+def _resolve_cached(rule_set: _RuleSet, tag: str) -> ResolvedTagStyle:
     matched: TagRule | None = None
-    for rule in rules:
+    for rule in rule_set.rules:
         if rule.matches(tag):
             matched = rule
             break
@@ -252,7 +266,7 @@ def resolve_for_display(tag: str, base_dir: Path) -> ResolvedTagStyle:
 def resolve_tag_style(tag: str, base_dir: Path) -> TagStyle | None:
     """The raw :class:`TagStyle` from the matching rule, or ``None``
     when nothing matches."""
-    for rule in _load_rules(base_dir):
+    for rule in _load_rules(base_dir).rules:
         if rule.matches(tag):
             return rule.style
     return None
@@ -263,9 +277,9 @@ def resolve_tag_style(tag: str, base_dir: Path) -> TagStyle | None:
 
 @functools.lru_cache(maxsize=8192)
 def _direct_parents_cached(
-    rules: tuple[TagRule, ...], tag: str,
+    rule_set: _RuleSet, tag: str,
 ) -> tuple[str, ...]:
-    for rule in rules:
+    for rule in rule_set.rules:
         if rule.matches(tag):
             return rule.parents
     return ()
@@ -280,18 +294,18 @@ def direct_parents(tag: str, base_dir: Path) -> tuple[str, ...]:
 
 @functools.lru_cache(maxsize=8192)
 def _ancestors_cached(
-    rules: tuple[TagRule, ...], tag: str,
+    rule_set: _RuleSet, tag: str,
 ) -> frozenset[str]:
     """Transitive ancestors via direct_parents, with a visited-set
     cycle guard. Does NOT include ``tag`` itself."""
     seen: set[str] = set()
-    stack: list[str] = list(_direct_parents_cached(rules, tag))
+    stack: list[str] = list(_direct_parents_cached(rule_set, tag))
     while stack:
         node = stack.pop()
         if node in seen or node == tag:
             continue
         seen.add(node)
-        for parent in _direct_parents_cached(rules, node):
+        for parent in _direct_parents_cached(rule_set, node):
             if parent not in seen and parent != tag:
                 stack.append(parent)
     return frozenset(seen)
@@ -329,9 +343,9 @@ def descendants(
 
 @functools.lru_cache(maxsize=8192)
 def _is_group_only_cached(
-    rules: tuple[TagRule, ...], tag: str,
+    rule_set: _RuleSet, tag: str,
 ) -> bool:
-    for rule in rules:
+    for rule in rule_set.rules:
         if rule.matches(tag):
             return rule.group_only
     return False
@@ -349,7 +363,7 @@ def roots(base_dir: Path) -> tuple[str, ...]:
     """All distinct parent tag names declared by any rule, sorted.
     Useful for showing 'top-level groups' in a UI."""
     seen: set[str] = set()
-    for rule in _load_rules(base_dir):
+    for rule in _load_rules(base_dir).rules:
         seen.update(rule.parents)
     return tuple(sorted(seen))
 
@@ -357,7 +371,7 @@ def roots(base_dir: Path) -> tuple[str, ...]:
 def iter_rules(base_dir: Path) -> tuple[TagRule, ...]:
     """All compiled rules in declaration order. Useful for listing
     UIs that want to enumerate explicit tag matchers."""
-    return _load_rules(base_dir)
+    return _load_rules(base_dir).rules
 
 
 __all__ = [
