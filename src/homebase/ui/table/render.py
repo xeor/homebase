@@ -12,6 +12,7 @@ from ...core.constants import COLOR_PENDING_HEX, COLOR_WORKTREE_PARENT_HEX
 from ...core.models import ProjectRow
 from ...core.utils import WIDGET_API_ERRORS
 from .row_helpers import index_of_path
+from .view_state import restored_scroll_y
 
 
 def _row_sig(row: ProjectRow) -> tuple[object, ...]:
@@ -630,8 +631,7 @@ def _apply_cursor_and_scroll(
     )
     target_scroll_y = max(0, prev_scroll_y)
     if apply_saved_scroll:
-        saved_offset = max(0, int(app._view_row_offset.get(app.view_mode, 0) or 0))
-        target_scroll_y = max(0, idx - saved_offset)
+        target_scroll_y = restored_scroll_y(app, table, idx)
     try:
         table.scroll_to(x=max(0, prev_scroll_x), y=target_scroll_y, animate=False)
     except _SCROLL_ERRORS:

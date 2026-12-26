@@ -57,6 +57,17 @@ def capture_table_position(app: Any, *, widget_projects: str) -> bool:
     return changed
 
 
+def restored_scroll_y(app: Any, table: DataTable, row_index: int) -> int:
+    """Scroll position that shows the row as far down the table as it was saved,
+    but never below the last line: the window may be smaller now."""
+    offset = max(0, int(app._view_row_offset.get(app.view_mode, 0) or 0))
+    height = table.scrollable_content_region.height
+    if height > 0:
+        header = table.header_height if table.show_header else 0
+        offset = min(offset, max(0, height - header - 1))
+    return max(0, row_index - offset)
+
+
 def retry_pending_restore(app: Any) -> None:
     if app.fast_exit_requested:
         return
@@ -163,8 +174,6 @@ def restore_table_position(app: Any, *, widget_projects: str) -> None:
             app.selected_path = rows[idx].path
 
     target_idx = idx
-    saved_offset = max(0, int(app._view_row_offset.get(app.view_mode, 0) or 0))
-    target_scroll_y = max(0, target_idx - saved_offset)
 
     def _apply_position() -> None:
         try:
@@ -193,7 +202,9 @@ def restore_table_position(app: Any, *, widget_projects: str) -> None:
             pass
         try:
             cur_x = int(getattr(t, "scroll_x", 0) or 0)
-            t.scroll_to(x=cur_x, y=target_scroll_y, animate=False)
+            t.scroll_to(
+                x=cur_x, y=restored_scroll_y(app, t, target_idx), animate=False
+            )
         except (
             LookupError,
             KeyError,

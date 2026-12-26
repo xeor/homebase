@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from textual.geometry import Region
 
 from homebase.ui.table import view_state
 
@@ -50,6 +51,9 @@ def _make_app(**overrides: object) -> SimpleNamespace:
             self.scroll_y = 0
             self.scroll_x = 0
             self.cursor_coordinate = (0, 0)
+            self.header_height = 1
+            self.show_header = True
+            self.scrollable_content_region = Region(0, 0, 80, 40)
 
         def scroll_to(self, **kwargs: object) -> None:
             self.last_scroll = kwargs
@@ -256,3 +260,21 @@ def test_restore_does_not_move_a_cursor_the_user_moved_meanwhile() -> None:
     app.selected_path = Path("/p3")
     _run_after_refresh(app)
     assert app._fake_query.last_scroll == {}
+
+
+@pytest.mark.parametrize(
+    ("height", "scroll_y"),
+    [
+        (0, 48),  # no layout yet
+        (40, 48),
+        (14, 48),  # the header and 13 rows: the row is on the last line
+        (13, 49),
+        (6, 56),
+        (1, 60),
+    ],
+)
+def test_restored_row_is_inside_a_smaller_window(height: int, scroll_y: int) -> None:
+    app = _restoring_app()
+    app._fake_query.scrollable_content_region = Region(0, 0, 80, height)
+    view_state.restore_table_position(app, widget_projects="#tbl")
+    assert app._fake_query.last_scroll["y"] == scroll_y

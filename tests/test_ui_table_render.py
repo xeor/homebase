@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from textual.geometry import Region
+
 from homebase.config.tag_rules import hash_tag_color
 from homebase.core.models import ProjectRow
 from homebase.ui.table.render import refresh_table
@@ -25,6 +27,9 @@ class _FakeDataTable:
         self.fixed_rows = 0
         self.cell_padding = 1
         self.size = _FakeSize()
+        self.header_height = 1
+        self.show_header = True
+        self.scrollable_content_region = Region(0, 0, 120, 40)
         self.cursor_coordinate = (0, 0)
         self._rows: list[tuple[str, list[object]]] = []
         self.clear_calls = 0
