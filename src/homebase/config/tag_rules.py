@@ -256,6 +256,11 @@ def _resolve_cached(rule_set: _RuleSet, tag: str) -> ResolvedTagStyle:
     )
 
 
+def rules_token(base_dir: Path) -> object:
+    """Compares equal as long as the tag rules are the same."""
+    return _load_rules(base_dir)
+
+
 def resolve_for_display(tag: str, base_dir: Path) -> ResolvedTagStyle:
     """One-shot resolution for renderers: display string + style
     spec. Always succeeds — falls back to the hash color when no

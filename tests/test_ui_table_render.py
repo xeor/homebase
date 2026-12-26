@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from textual.geometry import Region
 
 from homebase.config.tag_rules import hash_tag_color
@@ -94,6 +95,8 @@ class _FakeApp:
         self._table_render_signature: tuple[object, ...] | None = None
         self._property_cell_cache: dict[tuple[str, ...], object] = {}
         self._property_cell_cache_sig: int = -1
+        self._row_cells_cache: dict[Path, tuple[tuple[object, ...], list[object]]] = {}
+        self._row_cells_context: tuple[object, ...] = ()
         self.view_mode = "active"
         self.multi_selected: set[Path] = set()
         self.pending_tag_updates: set[Path] = set()
@@ -138,7 +141,7 @@ class _FakeApp:
         cb()
 
 
-def _run_refresh(app: _FakeApp) -> None:
+def _run_refresh(app: _FakeApp, fmt_size_human=lambda _x: "0B") -> None:
     refresh_table(
         app,
         widget_projects="#projects",
@@ -151,7 +154,7 @@ def _run_refresh(app: _FakeApp) -> None:
         color_warn_hex="#ff0",
         color_interactive_hex="#00f",
         fmt_ymd=lambda _x: "-",
-        fmt_size_human=lambda _x: "0B",
+        fmt_size_human=fmt_size_human,
         property_tokens_text=lambda _x: "",
     )
 
@@ -321,3 +324,41 @@ def test_refresh_table_patches_a_style_only_change() -> None:
     _run_refresh(app)
     assert app._table.update_calls == 1
     assert app._table._rows[1][1][0].style == "#0f0"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda app, row: setattr(row, "description", "new"),
+        lambda app, row: setattr(row, "last_ts", 5),
+        lambda app, row: app.multi_selected.add(row.path),
+        lambda app, row: app.pending_tag_updates.add(row.path),
+        lambda app, row: app.git_refresh_paths.add(row.path),
+        lambda app, row: app.open_pane_count_by_project.update({row.path: 2}),
+        lambda app, row: app.open_pane_overflow_projects.add(row.path),
+    ],
+)
+def test_only_a_changed_row_gets_new_cells(change) -> None:
+    rows = [_row(Path(f"/tmp/{name}"), name) for name in "abc"]
+    for size, row in enumerate(rows):
+        row.size_bytes = size
+    app = _FakeApp(rows)
+    built: list[int] = []
+
+    def fmt_size_human(size: int) -> str:
+        built.append(size)
+        return str(size)
+
+    _run_refresh(app, fmt_size_human)
+    assert built == [0, 1, 2]
+    built.clear()
+    change(app, rows[1])
+    app._table_render_signature = None
+    _run_refresh(app, fmt_size_human)
+    assert built == [1]
+
+    built.clear()
+    app.cache_worker_running = True  # shown in the mark of every row
+    app._table_render_signature = None
+    _run_refresh(app, fmt_size_human)
+    assert built == [0, 1, 2]

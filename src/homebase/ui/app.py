@@ -568,6 +568,8 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self._table_column_signature: tuple[object, ...] | None = None
         self._property_cell_cache: dict[tuple[str, ...], object] = {}
         self._property_cell_cache_sig: int = -1
+        self._row_cells_cache: dict[Path, tuple[tuple[object, ...], list[object]]] = {}
+        self._row_cells_context: tuple[object, ...] = ()
         self._state_dirty = False
         self._state_due_at = 0.0
         self._state_last_json = ""

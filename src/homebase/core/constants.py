@@ -643,6 +643,8 @@ GIT_SCAN_WORKERS = 4
 GIT_LAST_COMMIT_TIMEOUT_S = 10.0
 
 UI_TICK_BUSY_S = 0.12
+# The color of a date changes with its age, looked at again this often.
+DATE_COLOR_STEP_S = 600
 # The side panel waits this long after the last cursor move while the cursor keeps
 # moving. These tabs (files, git, markdown) also wait after a single move.
 UI_SIDE_DEBOUNCE_S = 0.15

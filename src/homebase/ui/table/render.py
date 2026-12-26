@@ -7,8 +7,12 @@ from typing import Any, Callable
 from rich.text import Text
 from textual.widgets import DataTable
 
-from ...config.tag_rules import is_group_only, resolve_for_display
-from ...core.constants import COLOR_PENDING_HEX, COLOR_WORKTREE_PARENT_HEX
+from ...config.tag_rules import is_group_only, resolve_for_display, rules_token
+from ...core.constants import (
+    COLOR_PENDING_HEX,
+    COLOR_WORKTREE_PARENT_HEX,
+    DATE_COLOR_STEP_S,
+)
 from ...core.models import ProjectRow
 from ...core.utils import WIDGET_API_ERRORS
 from ..widgets import SafeDataTable
@@ -243,13 +247,15 @@ def _col_int(value: object, default: int) -> int:
 
 
 def _compute_render_signature(
-    app: Any, visible_cols: list[dict[str, object]], rows: list[ProjectRow]
+    app: Any,
+    visible_cols: list[dict[str, object]],
+    row_sigs: tuple[tuple[object, ...], ...],
 ) -> tuple[object, ...]:
     busy_frame_sig = app._busy_frame_index if app.git_refresh_paths else 0
     return (
         app.view_mode,
         _col_sig(visible_cols),
-        tuple(_row_sig(row) for row in rows),
+        row_sigs,
         tuple(sorted(str(path) for path in app.multi_selected)),
         tuple(sorted(str(path) for path in app.pending_tag_updates)),
         tuple(sorted(str(path) for path in app.git_refresh_paths)),
@@ -494,6 +500,51 @@ def _build_row_cells(
     return row_cells
 
 
+def _cell_context(
+    app: Any,
+    visible_cols: list[dict[str, object]],
+    *,
+    width_by_id: dict[str, int],
+    base_dir: Path,
+    table_width: int,
+    property_defs_signature: int,
+    table_date_color_ranges: dict[str, dict[str, dict[str, object]]] | None,
+    now_ts: int,
+) -> tuple[object, ...]:
+    """What the cells of every row depend on. Date colors follow the age in
+    steps of ``DATE_COLOR_STEP_S``."""
+    return (
+        app.view_mode,
+        _col_sig(visible_cols),
+        dict(width_by_id),
+        table_width,
+        rules_token(base_dir),
+        property_defs_signature,
+        table_date_color_ranges,
+        now_ts // DATE_COLOR_STEP_S,
+        app.cache_last_refresh_ts <= 0,
+        app.cache_worker_running,
+    )
+
+
+def _row_cell_key(
+    app: Any, row: ProjectRow, row_sig: tuple[object, ...], wip_index: dict[Path, int]
+) -> tuple[object, ...]:
+    """What the cells of one row depend on, besides ``_cell_context``."""
+    path = row.path
+    return (
+        row_sig,
+        row.created_ts,
+        row.last_ts,
+        wip_index.get(path),
+        path in app.multi_selected,
+        path in app.pending_tag_updates,
+        app._busy_frame_index if path in app.git_refresh_paths else None,
+        app.open_pane_count_by_project.get(path, 0),
+        path in app.open_pane_overflow_projects,
+    )
+
+
 def _row_values(
     row_cells: dict[str, object], visible_cols: list[dict[str, object]]
 ) -> list[object]:
@@ -524,6 +575,8 @@ def _row_keys_match(
 
 
 def _same_cell(old: object, new: object) -> bool:
+    if old is new:
+        return True
     # Text.__eq__ ignores the base style, so compare it separately.
     if isinstance(old, Text) and isinstance(new, Text):
         return old.style == new.style and old == new
@@ -687,9 +740,23 @@ def _build_table_rows(
     color_interactive_hex: str,
     table_date_color_ranges: dict[str, dict[str, dict[str, object]]] | None,
     now_ts: int,
+    row_sigs: tuple[tuple[object, ...], ...],
+    context: tuple[object, ...],
 ) -> list[tuple[str, list[object]]]:
+    known: dict[Path, tuple[tuple[object, ...], list[object]]] = (
+        app._row_cells_cache if app._row_cells_context == context else {}
+    )
+    # Holds the shown rows only, so it never grows past the table.
+    app._row_cells_cache = {}
+    app._row_cells_context = context
     out: list[tuple[str, list[object]]] = []
-    for row in rows:
+    for row, row_sig in zip(rows, row_sigs, strict=True):
+        key = _row_cell_key(app, row, row_sig, wip_index)
+        cached = known.get(row.path)
+        if cached is not None and cached[0] == key:
+            app._row_cells_cache[row.path] = cached
+            out.append((str(row.path), cached[1]))
+            continue
         row_cells = _build_row_cells(
             row,
             app,
@@ -712,7 +779,9 @@ def _build_table_rows(
             table_date_color_ranges=table_date_color_ranges,
             now_ts=now_ts,
         )
-        out.append((str(row.path), _row_values(row_cells, visible_cols)))
+        values = _row_values(row_cells, visible_cols)
+        app._row_cells_cache[row.path] = (key, values)
+        out.append((str(row.path), values))
     return out
 
 
@@ -740,7 +809,8 @@ def refresh_table(
     if not visible_cols:
         visible_cols = [{"id": "name"}]
 
-    render_sig = _compute_render_signature(app, visible_cols, rows)
+    row_sigs = tuple(_row_sig(row) for row in rows)
+    render_sig = _compute_render_signature(app, visible_cols, row_sigs)
     same_content = app._table_render_signature == render_sig
     restores_position = _restores_position(app)
     if same_content and not restores_position:
@@ -801,6 +871,17 @@ def refresh_table(
         color_interactive_hex=color_interactive_hex,
         table_date_color_ranges=table_date_color_ranges,
         now_ts=now_ts,
+        row_sigs=row_sigs,
+        context=_cell_context(
+            app,
+            visible_cols,
+            width_by_id=width_by_id,
+            base_dir=base_dir,
+            table_width=table_width,
+            property_defs_signature=property_defs_signature,
+            table_date_color_ranges=table_date_color_ranges,
+            now_ts=now_ts,
+        ),
     )
 
     if not restores_position and _try_in_place_patch(
