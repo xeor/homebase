@@ -328,11 +328,11 @@ def cmd_json(
 def cmd_recent(
     base_dir: Path,
     *,
-    collect_projects: Callable[[Path], list[Any]],
+    load_projects: Callable[[Path], list[Any]],
     sort_rows: Callable[[list[Any], str], list[Any]],
     fmt_ymd: Callable[[int], str],
 ) -> int:
-    rows = sort_rows(collect_projects(base_dir), "git")
+    rows = sort_rows(load_projects(base_dir), "git")
     for row in rows[:20]:
         stamp = fmt_ymd(row.git_ts) if row.git_ts > 0 else row.last
         print(f"{stamp}  {row.name}")

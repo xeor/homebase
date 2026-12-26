@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -63,6 +64,28 @@ def test_cmd_recent_runs_against_empty_workspace(
     assert rc == 0
     # capture any output but do not require a specific shape
     capsys.readouterr()
+
+
+def test_cmd_recent_reads_the_cache_and_scans_only_when_it_is_empty(
+    capsys, monkeypatch, tmp_path: Path
+) -> None:
+    row = SimpleNamespace(name="cached", branch="main", dirty="", git_ts=1)
+    scanned: list[Path] = []
+
+    def scan(base_dir: Path, *, include_git_dirty: bool):
+        assert include_git_dirty is False
+        scanned.append(base_dir)
+        return [], []
+
+    monkeypatch.setattr("homebase.workspace.rows.collect_workspace_rows", scan)
+    monkeypatch.setattr("homebase.cache.api.cache_load_rows", lambda _b: ([row], [], 1))
+    monkeypatch.setattr(commands_setup, "sort_rows", lambda rows, _mode: rows)
+    assert commands_setup.cmd_recent(tmp_path) == 0
+    assert "cached" in capsys.readouterr().out
+    assert scanned == []
+    monkeypatch.setattr("homebase.cache.api.cache_load_rows", lambda _b: ([], [], 0))
+    assert commands_setup.cmd_recent(tmp_path) == 0
+    assert scanned == [tmp_path]
 
 
 def test_cmd_tags_ls_empty_workspace(capsys, tmp_path: Path) -> None:

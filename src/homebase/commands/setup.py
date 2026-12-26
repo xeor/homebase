@@ -8,8 +8,9 @@ from ..core import nested as nested_utils
 from ..core import prompting, setup_tools
 from ..core import utils as core_utils
 from ..core.constants import ARCHIVE_DIR_NAME, BASE_MARKER_FILE, TMUX_BIN_CANDIDATES
+from ..core.models import ProjectRow
 from ..workspace import discovery_helpers
-from ..workspace.rows import collect_projects, sort_rows
+from ..workspace.rows import sort_rows
 from ..workspace.tag_sync import sync_tag_symlinks_detailed
 from . import basic as commands_basic
 
@@ -142,19 +143,20 @@ def cmd_tags_sync(base_dir: Path, verbose: bool = True, debug: bool = False) -> 
     )
 
 
-def cmd_tags_ls(base_dir: Path) -> int:
+def _load_cached_rows(base_dir: Path) -> tuple[list[ProjectRow], list[ProjectRow]]:
+    """Active and archived rows from the cache, or from a live scan when the
+    cache is still empty."""
     from ..cache.api import cache_load_rows
     from ..workspace.rows import collect_workspace_rows
 
-    def _load_rows(bd: Path):
-        active, archived, _ts = cache_load_rows(bd)
-        if not active and not archived:
-            # Cold cache: fall back to a live scan so first-run output
-            # isn't an empty tree.
-            active, archived = collect_workspace_rows(bd, include_git_dirty=False)
-        return active, archived
+    active, archived, _ts = cache_load_rows(base_dir)
+    if not active and not archived:
+        active, archived = collect_workspace_rows(base_dir, include_git_dirty=False)
+    return active, archived
 
-    return commands_basic.cmd_tags_ls(base_dir, load_rows=_load_rows)
+
+def cmd_tags_ls(base_dir: Path) -> int:
+    return commands_basic.cmd_tags_ls(base_dir, load_rows=_load_cached_rows)
 
 
 def cmd_ls(
@@ -235,7 +237,7 @@ def cmd_json(
 def cmd_recent(base_dir: Path) -> int:
     return commands_basic.cmd_recent(
         base_dir,
-        collect_projects=collect_projects,
+        load_projects=lambda bd: _load_cached_rows(bd)[0],
         sort_rows=sort_rows,
         fmt_ymd=core_utils.fmt_ymd,
     )

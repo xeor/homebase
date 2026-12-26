@@ -345,7 +345,7 @@ def test_cmd_recent_uses_sort_and_formatter(capsys) -> None:
     rows = [Row("proj", "main", "", "-", git_ts=1)]
     rc = commands_basic.cmd_recent(
         Path("."),
-        collect_projects=lambda _b: rows,
+        load_projects=lambda _b: rows,
         sort_rows=lambda values, _mode: values,
         fmt_ymd=lambda _ts: "2026-01-01",
     )
