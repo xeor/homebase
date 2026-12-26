@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -50,10 +51,19 @@ def pane_command(pane: dict[str, Any], info: dict[str, Any]) -> str:
     return Path(name.lstrip("-")).name
 
 
-def list_panes(*, call: HerdrCall = herdr_client.call) -> list[PaneRef]:
-    """All panes of the herdr server, focused pane first."""
+def _process_info(call: HerdrCall, pane_id: str) -> dict[str, Any]:
+    try:
+        info = call("pane.process_info", {"pane_id": pane_id}).get("process_info", {})
+    except HerdrError:
+        return {}
+    return info if isinstance(info, dict) else {}
+
+
+def _panes_without_command(call: HerdrCall) -> list[tuple[PaneRef, dict[str, Any]]]:
+    """All panes with herdr's own data, focused pane first. What runs in a pane
+    is left out: herdr has to be asked for each pane."""
     labels = _label_by_workspace(call)
-    out: list[PaneRef] = []
+    out: list[tuple[PaneRef, dict[str, Any]]] = []
     for pane in call("pane.list", {}).get("panes", []):
         if not isinstance(pane, dict):
             continue
@@ -61,24 +71,28 @@ def list_panes(*, call: HerdrCall = herdr_client.call) -> list[PaneRef]:
         cwd_text = str(pane.get("foreground_cwd") or pane.get("cwd") or "").strip()
         if not pane_id or not cwd_text:
             continue
-        try:
-            info = call("pane.process_info", {"pane_id": pane_id}).get("process_info", {})
-        except HerdrError:
-            info = {}
         workspace_id = str(pane.get("workspace_id", ""))
-        out.append(
-            PaneRef(
-                pane_id=pane_id,
-                target=pane_target(pane),
-                window_name=labels.get(workspace_id, workspace_id),
-                command=pane_command(pane, info if isinstance(info, dict) else {}),
-                cwd=Path(cwd_text),
-                active=bool(pane.get("focused", False)),
-                source=HERDR_SOURCE,
-            )
+        ref = PaneRef(
+            pane_id=pane_id,
+            target=pane_target(pane),
+            window_name=labels.get(workspace_id, workspace_id),
+            command="",
+            cwd=Path(cwd_text),
+            active=bool(pane.get("focused", False)),
+            source=HERDR_SOURCE,
         )
-    out.sort(key=lambda p: (0 if p.active else 1, p.pane_id))
+        out.append((ref, pane))
+    out.sort(key=lambda item: (0 if item[0].active else 1, item[0].pane_id))
     return out
+
+
+def _with_command(call: HerdrCall, ref: PaneRef, pane: dict[str, Any]) -> PaneRef:
+    return replace(ref, command=pane_command(pane, _process_info(call, ref.pane_id)))
+
+
+def list_panes(*, call: HerdrCall = herdr_client.call) -> list[PaneRef]:
+    """All panes of the herdr server, focused pane first."""
+    return [_with_command(call, ref, pane) for ref, pane in _panes_without_command(call)]
 
 
 def find_panes_for_cwd(target: Path, panes: list[PaneRef]) -> list[PaneRef]:
@@ -124,9 +138,15 @@ def open_new(
 
 
 def goto_candidates(path: Path, *, call: HerdrCall = herdr_client.call) -> list[PaneRef]:
-    """Panes to jump to for ``path``, never the pane b itself runs in."""
+    """Panes to jump to for ``path``, never the pane b itself runs in. The
+    command is only read when there are several to choose from."""
     own = herdr_client.current_pane_id()
-    return [p for p in find_panes_for_cwd(path, list_panes(call=call)) if p.pane_id != own]
+    known = _panes_without_command(call)
+    found = [p for p in find_panes_for_cwd(path, [ref for ref, _ in known]) if p.pane_id != own]
+    if len(found) < 2:
+        return found
+    raw = {ref.pane_id: pane for ref, pane in known}
+    return [_with_command(call, ref, raw[ref.pane_id]) for ref in found]
 
 
 def open_with_mode(

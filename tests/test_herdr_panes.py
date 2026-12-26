@@ -130,6 +130,29 @@ def test_goto_candidates_skip_own_pane(monkeypatch: pytest.MonkeyPatch, tmp_path
     assert [p.pane_id for p in panes.goto_candidates(tmp_path, call=fake)] == ["w1:p2"]
 
 
+def _asked_for(fake: FakeHerdr) -> list[str]:
+    return [params["pane_id"] for method, params in fake.calls if method == "pane.process_info"]
+
+
+def test_goto_candidates_ask_for_commands_only_when_there_is_a_choice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("HERDR_ENV", raising=False)
+    monkeypatch.delenv("HERDR_PANE_ID", raising=False)
+    wanted, other = tmp_path / "wanted", tmp_path / "other"
+    results = _listing(("w1:p1", wanted), ("w1:p2", other), ("w1:p3", other))
+    results["pane.process_info"] = {
+        "process_info": {"foreground_processes": [{"argv0": "nvim"}]}
+    }
+    single = FakeHerdr(results)
+    assert [p.pane_id for p in panes.goto_candidates(wanted, call=single)] == ["w1:p1"]
+    assert _asked_for(single) == []
+    several = FakeHerdr(results)
+    found = panes.goto_candidates(other, call=several)
+    assert [(p.pane_id, p.command) for p in found] == [("w1:p2", "nvim"), ("w1:p3", "nvim")]
+    assert _asked_for(several) == ["w1:p2", "w1:p3"]
+
+
 def _never_cd(_path: Path) -> int:
     raise AssertionError("must not cd")
 
