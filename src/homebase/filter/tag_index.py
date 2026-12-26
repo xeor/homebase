@@ -173,13 +173,13 @@ def sync_tag_symlinks_detailed(
 
     try:
         root.mkdir(parents=True, exist_ok=True)
-        markers = sorted(base_dir.rglob(base_marker_file))
         rows = sorted(collect_projects(base_dir), key=lambda row: str(row.path).lower())
 
         if verbose:
             lines.append(f"base: {base_dir}")
             lines.append(f"_tags root: {root}")
-            lines.append(f"markers found: {len(markers)}")
+            markers = sum(1 for _ in base_dir.rglob(base_marker_file))
+            lines.append(f"markers found: {markers}")
             lines.append(f"active projects scanned: {len(rows)}")
 
         desired = _collect_desired_links(

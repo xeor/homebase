@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from ..core.constants import (
 )
 from ..core.models import ProjectRow
 from ..core.packed_meta import packed_meta_seed, packed_meta_take_new
+from ..metadata.api import load_base_meta
 from . import discovery as discovery_utils
 from . import discovery_helpers, filter_compile
 from .projects import classify_name, project_row, refresh_row_caches
@@ -135,6 +137,33 @@ def collect_workspace_rows(
     )
     _persist_packed_meta(base_dir)
     return active, archived
+
+
+@dataclass
+class _TaggedProject:
+    path: Path
+    tags: list[str] = field(default_factory=list)
+
+
+def collect_project_tags(base_dir: Path) -> list[_TaggedProject]:
+    """Active projects with only their tags: no git, no size, no properties."""
+
+    def _tagged(path: Path, **_kwargs: Any) -> _TaggedProject:
+        tags, _description, _wip = load_base_meta(path)
+        return _TaggedProject(path=path, tags=tags)
+
+    return discovery_utils.collect_projects(
+        base_dir,
+        include_git_dirty=False,
+        include_nested=None,
+        size_cache=None,
+        archive_dir_name=ARCHIVE_DIR_NAME,
+        base_marker_file=BASE_MARKER_FILE,
+        resolve_include_nested_fn=_resolve_include_nested,
+        skip_active_walk_path=_discovery_should_skip_active_walk_path,
+        prune_walk_dirnames=_discovery_prune_walk_dirnames,
+        project_row=_tagged,
+    )
 
 
 def collect_projects(

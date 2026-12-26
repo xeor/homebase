@@ -1,5 +1,5 @@
 """Wrappers around ``filter.tag_index`` that wire up the workspace's
-``collect_projects`` so the tag-symlink sync knows where to find rows.
+``collect_project_tags`` so the tag-symlink sync knows where to find rows.
 
 Lives in workspace because it composes ``filter`` (tag layout) with
 ``workspace.rows`` (project discovery). Both metadata and filter are
@@ -10,7 +10,7 @@ from pathlib import Path
 
 from ..core.constants import BASE_MARKER_FILE
 from ..filter import tag_index
-from .rows import collect_projects
+from .rows import collect_project_tags
 
 
 def sync_tag_symlinks_detailed(
@@ -21,7 +21,7 @@ def sync_tag_symlinks_detailed(
     return tag_index.sync_tag_symlinks_detailed(
         base_dir,
         base_marker_file=BASE_MARKER_FILE,
-        collect_projects=collect_projects,
+        collect_projects=collect_project_tags,
         verbose=verbose,
         debug=debug,
     )
@@ -31,7 +31,7 @@ def sync_tag_symlinks(base_dir: Path) -> str | None:
     return tag_index.sync_tag_symlinks(
         base_dir,
         base_marker_file=BASE_MARKER_FILE,
-        collect_projects=collect_projects,
+        collect_projects=collect_project_tags,
     )
 
 

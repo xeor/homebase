@@ -7,10 +7,12 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any, TypeVar
 
 import yaml
 
-from ..core.models import ProjectRow
+# What the caller's row builder returns: a full row or a lighter stand-in.
+_RowT = TypeVar("_RowT")
 
 # A single malformed project shouldn't abort the entire workspace
 # scan — that would leave fresh_active/fresh_archived empty in the
@@ -18,7 +20,7 @@ from ..core.models import ProjectRow
 # launch. Catch the same exception set the cache worker already
 # tolerates at the top level, log the offender to stderr, and skip
 # the row.
-_ROW_SCAN_ERRORS: tuple[type[BaseException], ...] = (
+ROW_SCAN_ERRORS: tuple[type[BaseException], ...] = (
     OSError,
     ValueError,
     TypeError,
@@ -28,15 +30,15 @@ _ROW_SCAN_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
-def _safe_project_row(
-    project_row: Callable[..., ProjectRow],
+def safe_project_row(
+    project_row: Callable[..., _RowT],
     path: Path,
     /,
     **kwargs: object,
-) -> ProjectRow | None:
+) -> _RowT | None:
     try:
         return project_row(path, **kwargs)
-    except _ROW_SCAN_ERRORS as exc:
+    except ROW_SCAN_ERRORS as exc:
         sys.stderr.write(
             f"workspace scan: skipped {path}: {exc.__class__.__name__}: {exc}\n"
         )
@@ -149,13 +151,13 @@ def _size_cache_lookup(
 
 
 def _safe_project_row_for(
-    project_row: Callable[..., ProjectRow],
+    project_row: Callable[..., _RowT],
     path: Path,
     size_cache: dict[Path, tuple[int, int]] | None,
     include_git_dirty: bool,
-) -> ProjectRow | None:
+) -> _RowT | None:
     prev_size, prev_count = _size_cache_lookup(size_cache, path)
-    return _safe_project_row(
+    return safe_project_row(
         project_row,
         path,
         include_git_dirty=include_git_dirty,
@@ -170,9 +172,9 @@ def _collect_top_level_projects(
     seen: set[Path],
     size_cache: dict[Path, tuple[int, int]] | None,
     include_git_dirty: bool,
-    project_row: Callable[..., ProjectRow],
-) -> list[ProjectRow]:
-    rows: list[ProjectRow] = []
+    project_row: Callable[..., _RowT],
+) -> list[_RowT]:
+    rows: list[_RowT] = []
     for p in sorted(base_dir.iterdir()):
         try:
             if not p.is_dir():
@@ -205,9 +207,9 @@ def _collect_nested_projects(
     base_marker_file: str,
     skip_active_walk_path: Callable[[Path, Path, Path], bool],
     prune_walk_dirnames: Callable[[list[str]], None],
-    project_row: Callable[..., ProjectRow],
-) -> list[ProjectRow]:
-    rows: list[ProjectRow] = []
+    project_row: Callable[..., _RowT],
+) -> list[_RowT]:
+    rows: list[_RowT] = []
     for dirpath, dirnames, filenames in os.walk(base_dir, topdown=True):
         cur = Path(dirpath).resolve()
         if skip_active_walk_path(base_dir, archive_root, cur):
@@ -240,8 +242,8 @@ def collect_projects(
     resolve_include_nested_fn: Callable[[Path, bool | None], bool],
     skip_active_walk_path: Callable[[Path, Path, Path], bool],
     prune_walk_dirnames: Callable[[list[str]], None],
-    project_row: Callable[..., ProjectRow],
-) -> list[ProjectRow]:
+    project_row: Callable[..., _RowT],
+) -> list[_RowT]:
     seen: set[Path] = set()
     archive_root = (base_dir / archive_dir_name).resolve()
     base_res = base_dir.resolve()
@@ -281,11 +283,11 @@ def collect_archived(
     has_marker_ancestor: Callable[[Path, Path], bool],
     split_archive_entry_name: Callable[[Path], tuple[str, int]],
     archived_restore_target: Callable[[Path, Path], Path],
-    project_row: Callable[..., ProjectRow],
+    project_row: Callable[..., Any],
     classify_name: Callable[[str], tuple[bool, bool, str | None]],
-    refresh_row_caches: Callable[[ProjectRow], None],
-) -> list[ProjectRow]:
-    rows: list[ProjectRow] = []
+    refresh_row_caches: Callable[[Any], None],
+) -> list[Any]:
+    rows: list[Any] = []
     root = base_dir / archive_dir_name
     if not root.is_dir():
         return rows
@@ -309,7 +311,7 @@ def collect_archived(
             size_prev = (size_cache or {}).get(cur_res)
             prev_size = int(size_prev[0]) if size_prev is not None else None
             prev_count = int(size_prev[1]) if size_prev is not None else 0
-            row = _safe_project_row(
+            row = safe_project_row(
                 project_row,
                 cur,
                 archived=True,
@@ -341,7 +343,7 @@ def collect_archived(
             size_prev = (size_cache or {}).get(path_res)
             prev_size = int(size_prev[0]) if size_prev is not None else None
             prev_count = int(size_prev[1]) if size_prev is not None else 0
-            row = _safe_project_row(
+            row = safe_project_row(
                 project_row,
                 path,
                 archived=True,

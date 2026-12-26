@@ -99,7 +99,7 @@ def test_safe_project_row_passes_kwargs_through(tmp_path: Path) -> None:
         seen.update(kwargs)
         return _ok_row(path)
 
-    discovery._safe_project_row(
+    discovery.safe_project_row(
         _project_row,
         tmp_path / "p",
         include_git_dirty=False,

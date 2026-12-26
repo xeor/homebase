@@ -52,3 +52,19 @@ def test_parent_and_worktree_can_share_tag(tmp_path: Path, monkeypatch) -> None:
     assert parent_link.is_symlink() and wt_link.is_symlink()
     assert Path(os.readlink(parent_link)).name == "foo"
     assert Path(os.readlink(wt_link)).name == "foo-featx"
+
+
+def test_sync_reads_only_tags(tmp_path: Path, monkeypatch) -> None:
+    from homebase.workspace import projects
+
+    monkeypatch.setenv("BASE_DIR", str(tmp_path))
+    project = _init_project_repo(tmp_path, "foo")
+    save_base_tags(tmp_path, project, ["work"])
+
+    def _boom(*_args, **_kwargs):
+        raise AssertionError("tag sync must not run git or measure sizes")
+
+    monkeypatch.setattr(projects, "git_info", _boom)
+    monkeypatch.setattr(projects, "_path_size_bytes", _boom)
+    assert sync_tag_symlinks(tmp_path) is None
+    assert (tmp_path / "_tags" / "work" / "foo").is_symlink()
