@@ -462,13 +462,13 @@ archive:
 
 filters:
   saved:
-    - "#wip"
+    - "#wip-branch"
     - ":tags=0"
-    - ":modified>=@-30d"
+    - ":modified=@-30d"
     - "!git"
   named:
     hot: "#cli OR #api"
-    stale: ":modified<=@-365d"
+    stale: "-:modified=@-365d"
     code: "##programming"
     urgent: "##priority"
 
@@ -483,43 +483,35 @@ raycast:
 properties:
   GIT:
     label: Git repo
-    key: git
     color: "#86b8ff"
     # Match both flat (.git/) and nested (repo/.git/) layouts.
     dir-exists: [.git, repo/.git]
   WT:
     label: Git worktree
-    key: wt
     color: "#8d84c6"
     file-exists: [.git, repo/.git]
   ANYGIT:
     label: Git repo or worktree
-    key: anygit
     color: "#7dd3a7"
     path-exists: [.git, repo/.git]
   PY:
     label: Python project
-    key: py
     color: "#f4c542"
     file-exists: [pyproject.toml, repo/pyproject.toml]
   RS:
     label: Rust project
-    key: rs
     color: "#d97757"
     file-exists: [Cargo.toml, repo/Cargo.toml]
   GO:
     label: Go project
-    key: go
     color: "#7fd1ae"
     file-exists: [go.mod, repo/go.mod]
   README:
     label: Has README
-    key: readme
     color: "#9aa0a6"
     file-exists: [README.md, repo/README.md]
   NOTES:
     label: Has NOTES.md
-    key: n
     color: "#c7a8ff"
     file-exists: [NOTES.md, repo/NOTES.md]
 
@@ -616,7 +608,7 @@ favorites:
       - bg_color: "#d8e9ff"
         fg_color: "#1b3558"
         underline: true
-        when: "!n"
+        when: "!notes"
   - id: fav_log
     target: add_log_to_note
     favorite: true
@@ -625,7 +617,7 @@ favorites:
       - bg_color: "#ffe9b8"
         fg_color: "#5a4200"
         italic: true
-        when: "#wip"
+        when: "#wip-branch"
   - id: hk_editor
     target: open_in_editor
     hotkey: f5
@@ -669,6 +661,7 @@ hooks_post:
       source: bundled
       enabled: true
 
+# First start only; later state is in .homebase/ui-state.json.
 state:
   view: active
   sort: last

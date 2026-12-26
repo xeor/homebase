@@ -61,7 +61,7 @@ def test_detect_state_fragment_partial() -> None:
     full = {
         "filters": {
             "saved": ["#wip", ":tags=0", ":modified=@-7d"],
-            "named": {"hot": "#cli OR #api", "stale": ":modified<=@-60d"},
+            "named": {"hot": "#cli OR #api", "stale": "-:modified=@-60d"},
         }
     }
     assert detect_state(preset, full) == STATE_SET
@@ -113,7 +113,7 @@ def test_apply_disable_keeps_unmatched_fragment_leaf() -> None:
     current = {
         "filters": {
             "saved": ["#wip", ":tags=0", ":modified=@-7d"],
-            "named": {"hot": "EDITED", "stale": ":modified<=@-60d"},
+            "named": {"hot": "EDITED", "stale": "-:modified=@-60d"},
         }
     }
     out = apply_presets(current, set(), {}, catalog)
@@ -126,7 +126,7 @@ def test_apply_disable_removes_fragment_and_prunes_empty() -> None:
     current = {
         "filters": {
             "saved": ["#wip", ":tags=0", ":modified=@-7d"],
-            "named": {"hot": "#cli OR #api", "stale": ":modified<=@-60d"},
+            "named": {"hot": "#cli OR #api", "stale": "-:modified=@-60d"},
         }
     }
     out = apply_presets(current, set(), {}, catalog)
@@ -190,7 +190,7 @@ def test_fully_present_requires_every_managed_path() -> None:
     full = {
         "filters": {
             "saved": ["#wip", ":tags=0", ":modified=@-7d"],
-            "named": {"hot": "EDITED", "stale": ":modified<=@-60d"},
+            "named": {"hot": "EDITED", "stale": "-:modified=@-60d"},
         }
     }
     # present-but-hand-edited still counts as present (enable is non-destructive)

@@ -329,7 +329,7 @@ def build_presets(env: ConfigEnv) -> list[ConfigPreset]:
         ConfigPreset(
             id="archive_timezone",
             title="Archive timezone",
-            description="IANA timezone used for archive date parsing and formatting.",
+            description="Shown in settings only; archive dates use Europe/Oslo.",
             category="Archive",
             tags=("archive", "time"),
             fields=(
@@ -384,7 +384,7 @@ def build_presets(env: ConfigEnv) -> list[ConfigPreset]:
         ConfigPreset(
             id="suffixes",
             title="Project name suffixes",
-            description="Suffixes stripped/recognised on project folder names.",
+            description="Suffixes offered by the Suffix action. Only tmp and fork are recognised in names and filters.",
             category="Workspace",
             tags=("project", "naming"),
             fields=(
@@ -459,7 +459,7 @@ def build_presets(env: ConfigEnv) -> list[ConfigPreset]:
                     label="Side panel width (%)",
                     kind="int",
                     default=33,
-                    help="Percentage of the screen used by the side panel.",
+                    help="Percentage of the screen used by the side panel. Rounded to 20, 25, 30, 33, 35, 40, 45 or 50.",
                 ),
                 ConfigField(
                     key="preview_entries_limit",
@@ -587,14 +587,14 @@ def build_presets(env: ConfigEnv) -> list[ConfigPreset]:
             fragment={
                 "filters": {
                     "saved": ["#wip", ":tags=0", ":modified=@-7d"],
-                    "named": {"hot": "#cli OR #api", "stale": ":modified<=@-60d"},
+                    "named": {"hot": "#cli OR #api", "stale": "-:modified=@-60d"},
                 }
             },
         ),
         ConfigPreset(
             id="color_variables",
             title="Color palette variables",
-            description="Reusable `{{ _COLOR_* }}` hex variables for badges/styles.",
+            description="Reusable `{{ _COLOR_* }}` hex variables for property badges.",
             category="Properties",
             tags=("colors", "variables"),
             fragment={
@@ -710,7 +710,7 @@ def build_presets(env: ConfigEnv) -> list[ConfigPreset]:
         ConfigPreset(
             id="wip_hotkeys",
             title="WIP marker hotkeys",
-            description="Digit keys mapped to WIP marker glyphs.",
+            description="Characters that open WIP project 1-9.",
             category="Behavior",
             tags=("wip", "hotkeys"),
             fragment={
@@ -765,24 +765,6 @@ def build_presets(env: ConfigEnv) -> list[ConfigPreset]:
                     }
                 }
             },
-        ),
-        ConfigPreset(
-            id="new_project_after_create",
-            title="New project after-create",
-            description="Whether `b new` opens the new project or stays in the list.",
-            category="Workspace",
-            tags=("new", "workflow"),
-            fields=(
-                ConfigField(
-                    key="after_create",
-                    path=("new_project", "after_create"),
-                    label="After create",
-                    kind="choice",
-                    default="open",
-                    choices=("open", "stay"),
-                    help="open = enter the new project; stay = keep the current view.",
-                ),
-            ),
         ),
         ConfigPreset(
             id="new_sources_starter",
