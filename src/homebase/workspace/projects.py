@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
@@ -16,6 +17,7 @@ from ..core import utils as core_utils
 from ..core.constants import (
     DATE_PREFIX_RE,
     GIT_LAST_COMMIT_TIMEOUT_S,
+    GIT_SCAN_WORKERS,
     PACKED_ARCHIVE_SUFFIX,
     SIZE_REFRESH_EVERY_N,
     SUFFIXES,
@@ -201,6 +203,7 @@ def _next_available_alpha_name(
 
 _GIT_INFO_CACHE: dict[Path, tuple[int, str, str, int, str]] = {}
 _GIT_INFO_CACHE_MAX = 8192
+_HEAD_BRANCH_PREFIX = "ref: refs/heads/"
 _COMMIT_ID_RE = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 
 
@@ -347,7 +350,23 @@ def _git_info_from_cache(
     )
 
 
-def _read_branch_name(repo_path: Path) -> str:
+def _branch_from_head(worktree_dir: Path) -> str | None:
+    """Branch name from the HEAD file, or None when only git can tell."""
+    try:
+        head = (worktree_dir / "HEAD").read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    if head.startswith(_HEAD_BRANCH_PREFIX):
+        name = head[len(_HEAD_BRANCH_PREFIX):]
+        # The reftable format keeps the real branch elsewhere.
+        return name if name and name != ".invalid" else None
+    return "(detached)" if _COMMIT_ID_RE.fullmatch(head) else None
+
+
+def _read_branch_name(repo_path: Path, dirs: tuple[Path, Path] | None) -> str:
+    branch = _branch_from_head(dirs[0]) if dirs is not None else None
+    if branch is not None:
+        return branch
     try:
         return (
             core_utils.run_out(
@@ -423,13 +442,26 @@ def git_info(
         and cached[1] == sig[1]
     ):
         return _git_info_from_cache(cached, repo_path, include_dirty)
-    branch = _read_branch_name(repo_path)
+    branch = _read_branch_name(repo_path, dirs)
     dirty, cached_side_dirty = _compute_dirty(repo_path, include_dirty)
     git_ts = _read_last_commit_ts(repo_path)
     _maybe_cache_git_info(
         path, sig, branch, git_ts, cached_side_dirty, include_dirty
     )
     return branch, dirty, git_ts
+
+
+def git_info_many(
+    repos: list[tuple[Path, str]], *, include_dirty: bool
+) -> dict[Path, tuple[str, str, int]]:
+    """``git_info`` for many ``(project path, repo_dir)`` at the same time."""
+    if not repos:
+        return {}
+    with ThreadPoolExecutor(max_workers=GIT_SCAN_WORKERS) as pool:
+        infos = pool.map(
+            lambda repo: git_info(repo[0], include_dirty, repo_dir=repo[1]), repos
+        )
+        return {path: info for (path, _repo_dir), info in zip(repos, infos, strict=True)}
 
 
 def last_commit_signature(path: Path, repo_dir: str) -> str | None:
@@ -526,9 +558,11 @@ def project_row(
     force_size_refresh: bool = False,
     opened_ts_override: int | None = None,
     keep_size_of: ProjectRow | None = None,
+    git: tuple[str, str, int] | None = None,
 ) -> ProjectRow:
     """``keep_size_of`` takes the size from an earlier row of the same files
-    (after a rename or move) instead of walking them."""
+    (after a rename or move) instead of walking them. ``git`` is a result of
+    ``git_info`` that the caller already has."""
     st = path.stat()
     mtime_ts = int(st.st_mtime)
     created_ts = int(getattr(st, "st_birthtime", st.st_ctime))
@@ -538,7 +572,7 @@ def project_row(
     if packed:
         branch, dirty, git_ts = "-", "", 0
     else:
-        branch, dirty, git_ts = git_info(
+        branch, dirty, git_ts = git or git_info(
             path,
             include_dirty=include_git_dirty,
             repo_dir=repo_dir,

@@ -638,6 +638,8 @@ DAEMON_STALE_S = 15.0
 DAEMON_STARTUP_WARM_S = 120.0
 UI_TICK_CACHE_OWNER_POLL_S = 1.0
 SIZE_REFRESH_EVERY_N = 10
+# Git processes a full scan runs at the same time. More than 4 was not faster.
+GIT_SCAN_WORKERS = 4
 GIT_LAST_COMMIT_TIMEOUT_S = 10.0
 
 UI_TICK_BUSY_S = 0.12

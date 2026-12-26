@@ -353,6 +353,34 @@ def test_git_info_missing_dotgit_returns_dashes(tmp_path: Path) -> None:
     assert (branch, dirty, ts) == ("-", "-", 0)
 
 
+def test_branch_from_head_matches_git(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    subprocess.run(["git", "checkout", "-q", "-b", "feat/a@b"], cwd=repo, check=True)
+    projects._GIT_INFO_CACHE.clear()
+    assert projects.git_info(repo, include_dirty=False, repo_dir=".")[0] == "feat/a@b"
+
+    subprocess.run(["git", "checkout", "-q", "--detach"], cwd=repo, check=True)
+    assert projects.git_info(repo, include_dirty=False, repo_dir=".")[0] == "(detached)"
+
+
+def test_branch_from_head_leaves_reftable_to_git(tmp_path: Path) -> None:
+    (tmp_path / "HEAD").write_text("ref: refs/heads/.invalid\n", encoding="utf-8")
+    assert projects._branch_from_head(tmp_path) is None
+
+
+def test_git_info_many_matches_single_calls(tmp_path: Path) -> None:
+    repos = [tmp_path / f"r{i}" for i in range(6)]
+    for repo in repos:
+        _init_git_repo(repo)
+    (repos[0] / "f.txt").write_text("changed\n", encoding="utf-8")
+    projects._GIT_INFO_CACHE.clear()
+    many = projects.git_info_many([(repo, ".") for repo in repos], include_dirty=True)
+    projects._GIT_INFO_CACHE.clear()
+    assert many == {repo: projects.git_info(repo, repo_dir=".") for repo in repos}
+    assert many[repos[0]][1] == "*"
+
+
 def test_project_row_keeps_a_known_size(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("BASE_DIR", str(tmp_path))
     project = tmp_path / "p"
