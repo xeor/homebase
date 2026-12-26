@@ -2,9 +2,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from textual.css.query import NoMatches
 from textual.widgets import DataTable
 
+from ...core.utils import WIDGET_API_ERRORS
 from .row_helpers import index_of_path
+
+_TABLE_LOOKUP_ERRORS = (NoMatches, LookupError, *WIDGET_API_ERRORS)
 
 
 def capture_table_position(app: Any, *, widget_projects: str) -> bool:
@@ -20,15 +24,7 @@ def capture_table_position(app: Any, *, widget_projects: str) -> bool:
         changed = True
     try:
         table = app.query_one(widget_projects, DataTable)
-    except (
-        LookupError,
-        KeyError,
-        IndexError,
-        AttributeError,
-        RuntimeError,
-        ValueError,
-        TypeError,
-    ):
+    except _TABLE_LOOKUP_ERRORS:
         return changed
 
     cur_row = int(getattr(table, "cursor_row", app._state_cursor_row) or 0)
@@ -142,15 +138,7 @@ def state_snapshot(
 def restore_table_position(app: Any, *, widget_projects: str) -> None:
     try:
         _ = app.query_one(widget_projects, DataTable)
-    except (
-        LookupError,
-        KeyError,
-        IndexError,
-        AttributeError,
-        RuntimeError,
-        ValueError,
-        TypeError,
-    ):
+    except _TABLE_LOOKUP_ERRORS:
         return
     rows = app._current_rows()
     if not rows:
@@ -178,42 +166,18 @@ def restore_table_position(app: Any, *, widget_projects: str) -> None:
     def _apply_position() -> None:
         try:
             t = app.query_one(widget_projects, DataTable)
-        except (
-            LookupError,
-            KeyError,
-            IndexError,
-            AttributeError,
-            RuntimeError,
-            ValueError,
-            TypeError,
-        ):
+        except _TABLE_LOOKUP_ERRORS:
             return
         try:
             t.cursor_coordinate = (target_idx, 0)
-        except (
-            LookupError,
-            KeyError,
-            IndexError,
-            AttributeError,
-            RuntimeError,
-            ValueError,
-            TypeError,
-        ):
+        except _TABLE_LOOKUP_ERRORS:
             pass
         try:
             cur_x = int(getattr(t, "scroll_x", 0) or 0)
             t.scroll_to(
                 x=cur_x, y=restored_scroll_y(app, t, target_idx), animate=False
             )
-        except (
-            LookupError,
-            KeyError,
-            IndexError,
-            AttributeError,
-            RuntimeError,
-            ValueError,
-            TypeError,
-        ):
+        except _TABLE_LOOKUP_ERRORS:
             pass
 
     view = app.view_mode

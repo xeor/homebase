@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from textual.css.query import NoMatches
 from textual.geometry import Region
 
 from homebase.ui.table import view_state
@@ -63,7 +64,7 @@ def _make_app(**overrides: object) -> SimpleNamespace:
 
     def _query_one(_selector: str, _cls: object):
         if app.__dict__.get("_query_raises"):
-            raise LookupError("missing")
+            raise NoMatches("missing")
         return fake
 
     app.query_one = _query_one
