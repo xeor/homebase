@@ -56,6 +56,17 @@ def build_row_haystack_lower(
     ).lower()
 
 
+def row_haystack_lower(row: ProjectRow) -> str:
+    return row.haystack_lower or build_row_haystack_lower(
+        name=row.name,
+        description=row.description,
+        tags=row.tags,
+        properties=row.properties,
+        branch=row.branch,
+        path=row.path,
+    )
+
+
 def refresh_row_caches(row: ProjectRow) -> None:
     row.tags_lower = frozenset(str(tag).lower() for tag in row.tags)
     row.haystack_lower = build_row_haystack_lower(

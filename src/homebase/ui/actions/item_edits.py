@@ -10,6 +10,7 @@ from ...core.models import ProjectRow
 from ...hooks import runtime as hooks_runtime
 from ...hooks.snapshot import snapshot_target
 from ...metadata.api import load_base_data
+from ...workspace.projects import refresh_row_caches
 from ...workspace.worktree_paths import move_project
 from . import note_sync as note_sync_actions
 
@@ -165,6 +166,7 @@ def on_set_description(
             continue
         rows, idx = hit
         rows[idx].description = value
+        refresh_row_caches(rows[idx])
         rows[idx].stale = False
         rows[idx].cache_age_s = 0
         changed_rows.append(rows[idx])

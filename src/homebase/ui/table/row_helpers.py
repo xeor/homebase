@@ -4,24 +4,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ...core.models import ProjectRow
-from ...metadata.api import property_tokens
+from ...workspace.projects import row_haystack_lower
 
 
 def match_query_lower(row: ProjectRow, q_lower: str) -> bool:
-    if not q_lower:
-        return True
-    hay = " ".join(
-        [
-            row.name,
-            row.description,
-            " ".join(row.tags),
-            " ".join(row.properties),
-            property_tokens(row.properties),
-            row.branch,
-            row.path.as_posix(),
-        ]
-    ).lower()
-    return q_lower in hay
+    return not q_lower or q_lower in row_haystack_lower(row)
 
 
 def same_path(a: Path | None, b: Path | None) -> bool:

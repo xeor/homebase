@@ -5,6 +5,7 @@ from typing import Any
 from textual.widgets import DataTable
 
 from ...core.models import ProjectRow
+from ...metadata.api import property_defs_pinned
 from ...workspace.rows import sort_rows
 from .row_helpers import index_of_path
 
@@ -34,9 +35,8 @@ def current_rows(app: Any, *, mode_active: str) -> list[ProjectRow]:
         app.query
     )
     if query_expr_mode:
-        for row in sorted_rows:
-            if query_pred(row):
-                out.append(row)
+        with property_defs_pinned():
+            out = [row for row in sorted_rows if query_pred(row)]
     else:
         q_lower = app.query.strip().lower()
         if not q_lower:

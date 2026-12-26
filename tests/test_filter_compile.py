@@ -56,11 +56,6 @@ def test_match_query_uses_precomputed_haystack(monkeypatch) -> None:
         "build_row_haystack_lower",
         _explode,
     )
-    monkeypatch.setattr(
-        filter_compile,
-        "build_row_haystack_lower",
-        _explode,
-    )
 
     assert filter_compile.match_query(row, "preset-cached-token")
     assert not filter_compile.match_query(row, "no-such-thing")

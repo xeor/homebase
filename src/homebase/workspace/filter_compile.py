@@ -10,7 +10,7 @@ from ..core.models import ProjectRow
 from ..filter import engine as filter_engine
 from ..metadata import property as property_utils
 from ..metadata.api import all_property_defs
-from .projects import build_row_haystack_lower
+from .projects import row_haystack_lower
 
 _FILTER_TOKEN_RE = re.compile(r"\(|\)|\bOR\b|\||[^\s()|]+", re.IGNORECASE)
 
@@ -19,15 +19,7 @@ def match_query(row: ProjectRow, query: str) -> bool:
     q = query.strip().lower()
     if not q:
         return True
-    hay = row.haystack_lower or build_row_haystack_lower(
-        name=row.name,
-        description=row.description,
-        tags=row.tags,
-        properties=row.properties,
-        branch=row.branch,
-        path=row.path,
-    )
-    return q in hay
+    return q in row_haystack_lower(row)
 
 
 def _property_alias_set(key: str) -> set[str]:

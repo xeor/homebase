@@ -90,3 +90,10 @@ def test_index_of_path_does_not_resolve_unrelated_rows(monkeypatch) -> None:
     rows = [SimpleNamespace(path=Path(f"/base/p{i}")) for i in range(50)]
     assert row_helpers.index_of_path(rows, Path("/base/p49")) == 49
     assert row_helpers.index_of_path(rows, Path("/base/filtered-out")) == -1
+
+
+def test_match_query_lower_uses_the_stored_search_text() -> None:
+    row = _row()
+    row.haystack_lower = "stored text"
+    assert row_helpers.match_query_lower(row, "stored")
+    assert not row_helpers.match_query_lower(row, "demo")

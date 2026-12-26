@@ -4,6 +4,8 @@ from pathlib import Path
 
 from homebase.core.models import PreOutcome, ProjectRow
 from homebase.ui.actions import item_edits
+from homebase.ui.table.row_helpers import match_query_lower
+from homebase.workspace.projects import refresh_row_caches
 
 
 class _AppStub:
@@ -250,3 +252,19 @@ def test_on_rename_item_pre_hook_mutate_path_used(tmp_path: Path, monkeypatch) -
     item_edits.on_rename_item(app, "beta", project_row=_project_row)
     assert not src.exists()
     assert (tmp_path / "gamma").exists()
+
+
+def test_new_description_can_be_searched_at_once(tmp_path: Path) -> None:
+    src = tmp_path / "old"
+    app = _AppStub(src)
+    refresh_row_caches(app._rows[0])
+    app.pending_desc_targets = [src]
+    for name in ("_busy_start", "_busy_tick", "_busy_stop", "_touch_rows_cache",
+                 "_start_cache_refresh", "_refresh_table", "_log", "_refresh_side"):
+        setattr(app, name, lambda *_args, **_kwargs: None)
+
+    item_edits.on_set_description(
+        app, "Fresh Words", save_base_description=lambda _path, _value: None
+    )
+
+    assert match_query_lower(app._rows[0], "fresh words")
