@@ -5,6 +5,8 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 from homebase.workspace import projects
 
 
@@ -260,7 +262,41 @@ def test_path_size_bytes_handles_file_and_dir_and_missing(tmp_path: Path) -> Non
     assert projects._path_size_bytes(missing) == 0
 
 
-def test_resolve_row_size_refresh_branches(tmp_path: Path) -> None:
+def test_path_size_bytes_links_and_unreadable_entries(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "big.bin").write_bytes(b"x" * 1000)
+    d = tmp_path / "d"
+    (d / "sub" / "deep").mkdir(parents=True)
+    (d / "sub" / "deep" / "a.bin").write_bytes(b"abc")
+    (d / "linked_file").symlink_to(outside / "big.bin")
+    (d / "linked_dir").symlink_to(outside)
+    (d / "broken").symlink_to(tmp_path / "nowhere")
+    locked = d / "locked"
+    locked.mkdir()
+    (locked / "hidden.bin").write_bytes(b"hidden")
+    locked.chmod(0)
+    try:
+        assert projects._path_size_bytes(d) == 1003
+    finally:
+        locked.chmod(0o755)
+
+
+def test_size_refresh_is_spread_over_scans() -> None:
+    n = projects.SIZE_REFRESH_EVERY_N
+    paths = [Path(f"/base/project-{i}") for i in range(200)]
+    for path in paths:
+        due = [count for count in range(5, 5 + n) if projects._size_refresh_due(path, count)]
+        assert len(due) == 1
+    per_scan = [sum(projects._size_refresh_due(p, count) for p in paths) for count in range(n)]
+    assert sum(per_scan) == len(paths)
+    assert max(per_scan) < len(paths) / 4
+
+
+def test_resolve_row_size_refresh_branches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(projects, "_size_refresh_due", lambda _path, count: count == 3)
     d = tmp_path / "p"
     d.mkdir()
     (d / "f.bin").write_bytes(b"x" * 100)
@@ -276,6 +312,7 @@ def test_resolve_row_size_refresh_branches(tmp_path: Path) -> None:
 
     size_c, _ = projects._resolve_row_size(d, size_b, count_b, force_refresh=True)
     assert size_c == 150
+    assert projects._resolve_row_size(d, size_b, 2) == (150, 3)
 
 
 def test_scaffold_template_directory_noops_on_empty(tmp_path: Path) -> None:
@@ -386,6 +423,7 @@ def test_project_row_keeps_a_known_size(tmp_path: Path, monkeypatch) -> None:
     project = tmp_path / "p"
     project.mkdir()
     (project / "f").write_bytes(b"x" * 10)
+    monkeypatch.setattr(projects, "_size_refresh_due", lambda _path, count: count == 10)
     # 9 refreshes: the next one would measure again.
     known = projects.project_row(project, prev_size_bytes=77, prev_size_refresh_count=8)
     assert (known.size_bytes, known.size_refresh_count) == (77, 9)

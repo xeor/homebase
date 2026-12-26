@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -503,6 +504,8 @@ def classify_name(name: str) -> tuple[bool, bool, str | None]:
 
 
 def _path_size_bytes(path: Path) -> int:
+    """Total file size below ``path``. A linked file counts with the size of its
+    target, a linked folder is not entered, and what cannot be read is skipped."""
     try:
         if path.is_file():
             return max(0, int(path.stat().st_size))
@@ -510,18 +513,28 @@ def _path_size_bytes(path: Path) -> int:
         return 0
 
     total = 0
-    try:
-        for root, _dirs, files in os.walk(path):
-            root_path = Path(root)
-            for name in files:
-                p = root_path / name
-                try:
-                    total += max(0, int(p.stat().st_size))
-                except OSError:
-                    continue
-    except OSError:
-        return 0
+    pending = [os.fspath(path)]
+    while pending:
+        try:
+            with os.scandir(pending.pop()) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append(entry.path)
+                        elif not entry.is_dir():
+                            total += entry.stat().st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
     return total
+
+
+def _size_refresh_due(path: Path, refresh_count: int) -> bool:
+    """Every project is measured again once per ``SIZE_REFRESH_EVERY_N`` scans.
+    The path decides in which one, so a scan measures only a share of them."""
+    offset = zlib.crc32(os.fsencode(path))
+    return (refresh_count + offset) % SIZE_REFRESH_EVERY_N == 0
 
 
 def _resolve_row_size(
@@ -540,7 +553,7 @@ def _resolve_row_size(
     should_refresh = bool(force_refresh)
     if prev_size < 0:
         should_refresh = True
-    if next_count % SIZE_REFRESH_EVERY_N == 0:
+    if _size_refresh_due(path, next_count):
         should_refresh = True
     if should_refresh:
         return _path_size_bytes(path), next_count
