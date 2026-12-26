@@ -106,6 +106,18 @@ def test_git_info_cache_keeps_staged_dirty_under_working_tree_check(tmp_path: Pa
     assert dirty2 == "*"
 
 
+def test_git_info_finds_staged_changes_after_a_scan_without_dirty(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    (repo / "f.txt").write_text("staged-change\n", encoding="utf-8")
+    subprocess.run(["git", "add", "f.txt"], cwd=repo, check=True)
+    projects._GIT_INFO_CACHE.clear()
+
+    assert projects.git_info(repo, include_dirty=False, repo_dir=".")[1] == "~"
+    assert projects.git_info(repo, repo_dir=".")[1] == "*"
+    assert projects._GIT_INFO_CACHE[repo][4] == "*"
+
+
 def test_git_info_cache_invalidates_on_soft_reset_head(tmp_path: Path) -> None:
     repo = tmp_path / "repo_soft"
     _init_git_repo(repo)

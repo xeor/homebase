@@ -213,7 +213,10 @@ def _next_available_alpha_name(
     raise ValueError("unable to find free alpha project name")
 
 
-_GIT_INFO_CACHE: dict[Path, tuple[int, str, str, int, str]] = {}
+# path -> index mtime, HEAD, branch, last commit time, staged changes ("*", "" or
+# None when nobody asked yet)
+GitInfoEntry = tuple[int, str, str, int, str | None]
+_GIT_INFO_CACHE: dict[Path, GitInfoEntry] = {}
 _GIT_INFO_CACHE_MAX = 8192
 _HEAD_BRANCH_PREFIX = "ref: refs/heads/"
 _COMMIT_ID_RE = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
@@ -340,20 +343,24 @@ def _resolve_repo_path(path: Path, repo_dir: str) -> Path:
 
 
 def _git_info_from_cache(
-    cached: tuple,
+    path: Path,
+    cached: GitInfoEntry,
     repo_path: Path,
     include_dirty: bool,
 ) -> tuple[str, str, int]:
-    cached_branch = cached[2]
-    cached_git_ts = cached[3]
-    cached_side_dirty = cached[4]
+    _index_mtime, _head, cached_branch, cached_git_ts, cached_side_dirty = cached
     if not include_dirty:
         return cached_branch, "~", cached_git_ts
     try:
         working_dirty = _git_diff_quiet(repo_path, cached=False)
+        if cached_side_dirty is None:
+            cached_side_dirty = _git_diff_quiet(repo_path, cached=True)
+            _maybe_cache_git_info(
+                path, cached[:2], cached_branch, cached_git_ts, cached_side_dirty
+            )
     except (subprocess.SubprocessError, OSError, ValueError):
         return cached_branch, "?", cached_git_ts
-    if working_dirty == "?":
+    if "?" in (working_dirty, cached_side_dirty):
         return cached_branch, _porcelain_dirty(repo_path), cached_git_ts
     return (
         cached_branch,
@@ -390,10 +397,10 @@ def _read_branch_name(repo_path: Path, dirs: tuple[Path, Path] | None) -> str:
         return "?"
 
 
-def _compute_dirty(repo_path: Path, include_dirty: bool) -> tuple[str, str]:
+def _compute_dirty(repo_path: Path, include_dirty: bool) -> tuple[str, str | None]:
     """Return (dirty_str, cached_side_dirty)."""
     if not include_dirty:
-        return "~", ""
+        return "~", None
     try:
         working_dirty = _git_diff_quiet(repo_path, cached=False)
         cached_side_dirty = _git_diff_quiet(repo_path, cached=True)
@@ -416,15 +423,12 @@ def _read_last_commit_ts(repo_path: Path) -> int:
 
 def _maybe_cache_git_info(
     path: Path,
-    sig: tuple | None,
+    sig: tuple[int, str] | None,
     branch: str,
     git_ts: int,
-    cached_side_dirty: str,
-    include_dirty: bool,
+    cached_side_dirty: str | None,
 ) -> None:
-    if sig is None or branch == "?":
-        return
-    if include_dirty and cached_side_dirty not in {"", "*"}:
+    if sig is None or branch == "?" or cached_side_dirty not in {None, "", "*"}:
         return
     if len(_GIT_INFO_CACHE) >= _GIT_INFO_CACHE_MAX:
         _GIT_INFO_CACHE.clear()
@@ -453,13 +457,11 @@ def git_info(
         and cached[0] == sig[0]
         and cached[1] == sig[1]
     ):
-        return _git_info_from_cache(cached, repo_path, include_dirty)
+        return _git_info_from_cache(path, cached, repo_path, include_dirty)
     branch = _read_branch_name(repo_path, dirs)
     dirty, cached_side_dirty = _compute_dirty(repo_path, include_dirty)
     git_ts = _read_last_commit_ts(repo_path)
-    _maybe_cache_git_info(
-        path, sig, branch, git_ts, cached_side_dirty, include_dirty
-    )
+    _maybe_cache_git_info(path, sig, branch, git_ts, cached_side_dirty)
     return branch, dirty, git_ts
 
 
