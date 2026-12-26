@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Callable
 
+import pytest
+import textual.widgets._data_table as data_table_module
 from markdown_it import MarkdownIt
 from textual.app import App, ComposeResult
 from textual.widgets import Markdown
@@ -111,6 +113,32 @@ async def test_safe_data_table_tells_once_when_it_has_a_width() -> None:
         await pilot.resize_terminal(100, 30)
         await pilot.pause()
         assert app.ready_widths == [80]
+
+
+@pytest.mark.parametrize("auto_width", [False, True])
+async def test_only_columns_sized_by_content_are_measured(
+    monkeypatch: pytest.MonkeyPatch, auto_width: bool
+) -> None:
+    measured: list[object] = []
+    real_measure = data_table_module.measure
+
+    def measure(console, renderable, default):
+        measured.append(renderable)
+        return real_measure(console, renderable, default)
+
+    monkeypatch.setattr(data_table_module, "measure", measure)
+    app = _TableApp()
+    async with app.run_test(size=(80, 24)) as pilot:
+        table = app.query_one(widgets.SafeDataTable)
+        table.add_column("A", width=5)
+        table.add_column("B", width=None if auto_width else 7)
+        measured.clear()
+        for i in range(30):
+            table.add_row("a", "b" * 20, key=str(i))
+        await pilot.pause()
+        assert bool(measured) is auto_width
+        assert table.virtual_size.height == 31
+        assert table.ordered_columns[1].get_render_width(table) == (22 if auto_width else 9)
 
 
 # ---- Long Markdown documents ---------------------------------------

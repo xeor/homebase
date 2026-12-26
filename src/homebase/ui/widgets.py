@@ -10,6 +10,7 @@ from textual.app import ComposeResult
 from textual.message import Message
 from textual.suggester import Suggester
 from textual.widgets import DataTable, Markdown, MarkdownViewer
+from textual.widgets.data_table import RowKey
 from textual.widgets.markdown import MarkdownBlock, MarkdownTableOfContents
 
 from ..core.constants import MARKDOWN_FIRST_LINES
@@ -66,6 +67,16 @@ class SafeDataTable(DataTable):
             return super().get_row_height(row_key)
         except KeyError:
             return 0
+
+    def _update_dimensions(self, new_rows: Iterable[RowKey]) -> None:
+        # Measuring every new cell only matters when something is sized from it.
+        added = [self.rows[key] for key in new_rows if key in self.rows]
+        if any(column.auto_width for column in self.columns.values()) or any(
+            row.auto_height or row.label is not None for row in added
+        ):
+            super()._update_dimensions(row.key for row in added)
+        else:
+            super()._update_dimensions(())
 
 
 def token_bounds(value: str) -> tuple[int, int, str]:
