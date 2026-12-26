@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..cache.api import cache_load_rows
 from ..commands import interactive_flow
@@ -57,15 +58,18 @@ from ..core.constants import (
     discover_tab_actions,
 )
 from ..core.logging import configure_logging, logger
-from ..ui import run_textual_ui as _run_textual_ui
-from ..ui.context import UIContext
-from ..ui.new_project_app import run_new_project_ui as _run_new_project_ui
 from ..workspace.projects import run_post_commands
 from ..workspace.startup_validation import run_startup_validations
 from .completion import completion_candidates, completion_script
 from .dispatch import dispatch_command
 from .parser import build_cli_parser
 from .shell_init import shell_init_help_text, shell_init_script
+
+if TYPE_CHECKING:
+    from ..ui.context import UIContext
+
+# homebase.ui loads textual, more than half of the start-up time of a command.
+# Import it only inside the functions that open a screen.
 
 
 def resolve_base_dir(base_folder_arg: str | None) -> Path:
@@ -86,7 +90,17 @@ def run_textual_ui(
     start_new: bool = False,
     initial_filter_expr: str = "",
 ) -> tuple[str, Path | None, list[str]]:
-    return _run_textual_ui(base_dir, cwd, ctx, start_new, initial_filter_expr)
+    from ..ui import run_textual_ui as run_ui
+
+    return run_ui(base_dir, cwd, ctx, start_new, initial_filter_expr)
+
+
+def _run_new_project_ui(
+    base_dir: Path, cwd: Path, ctx: UIContext | None = None
+) -> tuple[str, Path | None, list[str]]:
+    from ..ui.new_project_app import run_new_project_ui
+
+    return run_new_project_ui(base_dir, cwd, ctx)
 
 
 def no_arg_flow(
@@ -261,6 +275,36 @@ def _cmd_raycast(
     )
 
 
+def _build_ui_context(base_dir: Path, runtime_cfg, *, clear_query: bool) -> UIContext:
+    from ..ui.context import UIContext
+
+    return UIContext(
+        base_dir=base_dir,
+        archive_tz=runtime_cfg.archive_tz,
+        archive_tz_name=runtime_cfg.archive_tz_name,
+        property_defs=list(runtime_cfg.property_defs),
+        wip_open_symbol_map=dict(runtime_cfg.wip_open_symbol_map),
+        named_filters=dict(runtime_cfg.named_filters),
+        saved_filter_queries=list(runtime_cfg.saved_filter_queries),
+        suffixes=list(runtime_cfg.suffixes),
+        file_view_exclude_patterns=list(runtime_cfg.file_view_exclude_patterns),
+        actions=dict(runtime_cfg.actions),
+        favorites=[dict(row) for row in runtime_cfg.favorites],
+        open_mode_config=dict(runtime_cfg.open_mode_config),
+        notes_config=dict(runtime_cfg.notes_config),
+        reconcile_config={
+            mode: dict(conf) for mode, conf in runtime_cfg.reconcile_config.items()
+        },
+        cache_profile_table={
+            scope: {name: dict(profile) for name, profile in table.items()}
+            for scope, table in runtime_cfg.cache_profile_table.items()
+        },
+        hook_specs=dict(runtime_cfg.hook_specs),
+        hook_refresh_config=runtime_cfg.hook_refresh_config,
+        clear_query=clear_query,
+    )
+
+
 def main(argv: list[str]) -> int:
     startup_trace.mark("imports done")
     from ..commands.herdr_layout import cmd_herdr_load, cmd_herdr_save
@@ -379,32 +423,6 @@ def main(argv: list[str]) -> int:
             return _config_error_help_response(ns, parser, "config error", exc)
         print(f"config error: {exc}", file=sys.stderr)
         return 1
-    ui_ctx = UIContext(
-        base_dir=base_dir,
-        archive_tz=runtime_cfg.archive_tz,
-        archive_tz_name=runtime_cfg.archive_tz_name,
-        property_defs=list(runtime_cfg.property_defs),
-        wip_open_symbol_map=dict(runtime_cfg.wip_open_symbol_map),
-        named_filters=dict(runtime_cfg.named_filters),
-        saved_filter_queries=list(runtime_cfg.saved_filter_queries),
-        suffixes=list(runtime_cfg.suffixes),
-        file_view_exclude_patterns=list(runtime_cfg.file_view_exclude_patterns),
-        actions=dict(runtime_cfg.actions),
-        favorites=[dict(row) for row in runtime_cfg.favorites],
-        open_mode_config=dict(runtime_cfg.open_mode_config),
-        notes_config=dict(runtime_cfg.notes_config),
-        reconcile_config={
-            mode: dict(conf) for mode, conf in runtime_cfg.reconcile_config.items()
-        },
-        cache_profile_table={
-            scope: {name: dict(profile) for name, profile in table.items()}
-            for scope, table in runtime_cfg.cache_profile_table.items()
-        },
-        hook_specs=dict(runtime_cfg.hook_specs),
-        hook_refresh_config=runtime_cfg.hook_refresh_config,
-        clear_query=bool(getattr(ns, "clear_query", False)),
-    )
-
     startup_trace.mark("config loaded")
 
     initial_filter_expr = runtime_init.resolve_initial_filter_expression(
@@ -514,7 +532,11 @@ def main(argv: list[str]) -> int:
                 bd,
                 cwd_path,
                 initial_filter_expr=initial,
-                ctx=ui_ctx,
+                ctx=_build_ui_context(
+                    base_dir,
+                    runtime_cfg,
+                    clear_query=bool(getattr(ns, "clear_query", False)),
+                ),
             ),
             cmd_ls=lambda bd, **kw: cmd_ls(bd, **kw),
             cmd_json=lambda bd, **kw: cmd_json(bd, **kw),

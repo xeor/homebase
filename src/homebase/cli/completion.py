@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 _TOP_LEVEL_COMMANDS = [
@@ -266,6 +267,24 @@ _BARE_VALUE_PREVS = frozenset(
         "--session-id", "--ignore-featureset",
     }
 )
+
+
+def run_complete(args: list[str]) -> int | None:
+    """Answer ``b __complete <shell> <cword> -- <words>`` as the shell wrappers
+    send it. None means the arguments have another form, for the full parser."""
+    if len(args) < 2 or args[0] not in {"fish", "zsh", "bash"} or not args[1].isdigit():
+        return None
+    from ..core.constants import ENV_BASE_DIR
+    from ..core.utils import resolve_base_dir
+
+    words = args[2:]
+    if words and words[0] == "--":
+        words = words[1:]
+    base_dir = resolve_base_dir(None, os.environ.get("BASE_FOLDER"))
+    os.environ[ENV_BASE_DIR] = str(base_dir)
+    for value in completion_candidates(words, int(args[1]), base_dir=base_dir):
+        print(value)
+    return 0
 
 
 def _new_candidates(prev: str, base_dir: Path) -> list[str]:

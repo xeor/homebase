@@ -8,11 +8,20 @@ from ..core import startup_trace
 
 startup_trace.mark("python interpreter")
 
-from .entry import main  # noqa: E402  (every module b needs loads here)
-
 
 def entrypoint() -> int:
-    return int(main(sys.argv[1:]))
+    argv = sys.argv[1:]
+    if argv[:1] == ["__complete"]:
+        # Runs on every Tab press: skip the parser and the command imports.
+        from .completion import run_complete
+
+        rc = run_complete(argv[1:])
+        if rc is not None:
+            return rc
+    # Imported on use: every module the other commands need loads here.
+    from .entry import main
+
+    return int(main(argv))
 
 
-__all__ = ["entrypoint", "main", "startup_trace"]
+__all__ = ["entrypoint", "startup_trace"]

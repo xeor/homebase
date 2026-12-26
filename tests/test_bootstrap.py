@@ -1,7 +1,12 @@
 from __future__ import annotations
 
 import importlib
+import os
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 
 def test_package_import() -> None:
@@ -148,3 +153,46 @@ def test_package_version_is_lazy_and_unknown_attrs_raise() -> None:
     assert homebase.__version__ == get_version()
     with pytest.raises(AttributeError):
         _ = homebase.no_such_attribute  # type: ignore[attr-defined]
+
+
+def _modules_after(code: str, base: Path) -> str:
+    env = {**os.environ, "BASE_FOLDER": str(base)}
+    proc = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, env=env, check=True
+    )
+    return proc.stdout
+
+
+@pytest.mark.parametrize("argv", [["version"], ["ls"], ["__complete", "fish", "1", "--", "b", ""]])
+def test_plain_commands_do_not_load_textual(tmp_path: Path, argv: list[str]) -> None:
+    out = _modules_after(
+        f"import sys; sys.argv = ['b', *{argv!r}]\n"
+        "from homebase.cli import entrypoint\n"
+        "assert entrypoint() == 0\n"
+        "print('textual loaded:', 'textual' in sys.modules)",
+        tmp_path,
+    )
+    assert "textual loaded: False" in out
+
+
+def test_completion_shortcut_matches_the_full_parser(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    cli = importlib.import_module("homebase.cli")
+    entry = importlib.import_module("homebase.cli.entry")
+    monkeypatch.setenv("BASE_FOLDER", str(tmp_path))
+    (tmp_path / "alpha").mkdir()
+    for words in (["b", ""], ["b", "cd", "a"], ["b", "new", "--"]):
+        argv = ["__complete", "bash", str(len(words) - 1), "--", *words]
+        monkeypatch.setattr(sys, "argv", ["b", *argv])
+        assert cli.entrypoint() == 0
+        short = capsys.readouterr().out
+        assert entry.main(argv) == 0
+        assert short == capsys.readouterr().out
+
+
+def test_completion_shortcut_leaves_other_forms_to_the_parser() -> None:
+    completion = importlib.import_module("homebase.cli.completion")
+    assert completion.run_complete(["fish"]) is None
+    assert completion.run_complete(["tcsh", "1"]) is None
+    assert completion.run_complete(["fish", "x"]) is None

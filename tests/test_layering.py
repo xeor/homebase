@@ -75,6 +75,7 @@ ALLOWED_IMPORTS: dict[str, set[str]] = {
 }
 
 KNOWN_LAYERING_EXCEPTIONS = {
+    "src/homebase/cli/__init__.py imports homebase.completion",
     "src/homebase/cli/__init__.py:5 imports homebase.entry",
     "src/homebase/hooks/bundled/post/_tag_symlink_sync_common.py imports homebase.workspace.tag_sync",
     "src/homebase/tmux/flow.py imports homebase.commands",
