@@ -6,7 +6,7 @@ from re import Pattern
 import yaml
 
 from ..core.constants import GLOBAL_CONFIG_FILE_NAME, HOMEBASE_DIR_NAME
-from ..core.yaml_io import yaml_safe_load
+from ..core.yaml_io import yaml_safe_dump, yaml_safe_load
 
 _GLOBAL_CONFIG_BASE: Path | None = None
 _GLOBAL_CONFIG_DATA: dict[str, object] | None = None
@@ -73,7 +73,7 @@ def save_global_config_dict(base_dir: Path, data: dict[str, object]) -> None:
 
     config = base_dir / HOMEBASE_DIR_NAME / GLOBAL_CONFIG_FILE_NAME
     config.parent.mkdir(parents=True, exist_ok=True)
-    config.write_text(yaml.safe_dump(data, sort_keys=False, default_flow_style=False))
+    config.write_text(yaml_safe_dump(data))
     _GLOBAL_CONFIG_BASE = base_dir.resolve()
     _GLOBAL_CONFIG_DATA = data
 

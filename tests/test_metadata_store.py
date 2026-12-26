@@ -34,6 +34,7 @@ def test_load_base_data_caches_until_mtime_changes(tmp_path: Path, monkeypatch) 
         packed_write_base_data=lambda _p, _d: None,
         base_marker_file=".base.yaml",
     )
+    metadata_store._BASE_DATA_CACHE.clear()
 
     parses = {"count": 0}
     real_safe_load = metadata_store.yaml_safe_load
@@ -75,7 +76,40 @@ def test_load_base_data_caches_until_mtime_changes(tmp_path: Path, monkeypatch) 
         base_marker_file=".base.yaml",
     )
     assert loaded_c == {"tags": ["b"]}
+    assert parses["count"] == 1  # a save fills the cache
+
+    (target / ".base.yaml").write_text("tags: [edited, by, hand]\n")
+    loaded_d = metadata_store.load_base_data(
+        target,
+        is_packed_archive_path=lambda _p: False,
+        packed_read_base_data=lambda _p: {},
+        base_marker_file=".base.yaml",
+    )
+    assert loaded_d == {"tags": ["edited", "by", "hand"]}
     assert parses["count"] == 2
+
+
+def test_cached_data_after_save_is_what_the_file_holds(tmp_path: Path) -> None:
+    def load() -> dict[str, object]:
+        return metadata_store.load_base_data(
+            tmp_path,
+            is_packed_archive_path=lambda _p: False,
+            packed_read_base_data=lambda _p: {},
+            base_marker_file=".base.yaml",
+        )
+
+    data: dict[str, object] = {"tags": ("a", "b"), "log": {"events": [{"n": 1}]}}
+    metadata_store.save_base_data(
+        tmp_path,
+        data,
+        is_packed_archive_path=lambda _p: False,
+        packed_write_base_data=lambda _p, _d: None,
+        base_marker_file=".base.yaml",
+    )
+    data["log"]["events"].append({"n": 2})  # type: ignore[index]  # known shape
+    cached = load()
+    metadata_store._BASE_DATA_CACHE.clear()
+    assert cached == load() == {"tags": ["a", "b"], "log": {"events": [{"n": 1}]}}
 
 
 def test_load_base_data_returns_independent_copy(tmp_path: Path) -> None:

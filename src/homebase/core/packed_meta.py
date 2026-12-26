@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from .yaml_io import yaml_safe_load
+from .yaml_io import yaml_safe_dump, yaml_safe_load
 
 _PACKED_META_MEMBER_CACHE: dict[tuple[str, int, int], str | None] = {}
 _PACKED_META_MEMBER_CACHE_ORDER: list[tuple[str, int, int]] = []
@@ -192,7 +192,7 @@ def packed_write_base_data(
     os.close(tmp_fd)
     tmp_path = Path(tmp_name)
     try:
-        payload = yaml.safe_dump(data, sort_keys=False, default_flow_style=False).encode("utf-8")
+        payload = yaml_safe_dump(data).encode("utf-8")
         with tarfile.open(path, "r:gz") as src, tarfile.open(tmp_path, "w:gz") as dst:
             for member_info in src.getmembers():
                 if member_info.name == member:

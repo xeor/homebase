@@ -1,17 +1,34 @@
 from __future__ import annotations
 
-import copy
+import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 import yaml
 
-from ..core.yaml_io import yaml_safe_load
+from ..core.yaml_io import yaml_safe_dump, yaml_safe_load
 
 _BASE_DATA_CACHE: dict[Path, tuple[int, dict[str, object]]] = {}
 _BASE_DATA_CACHE_MAX = 8192
+
+
+def _copy_data(value: Any) -> Any:
+    """Copy of plain YAML data. A tuple becomes a list, as it does in a file."""
+    if isinstance(value, dict):
+        return {key: _copy_data(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_copy_data(item) for item in value]
+    if isinstance(value, set):
+        return set(value)
+    return value
+
+
+def _remember(meta_file: Path, mtime_ns: int, data: dict[str, object]) -> None:
+    if len(_BASE_DATA_CACHE) >= _BASE_DATA_CACHE_MAX:
+        _BASE_DATA_CACHE.clear()
+    _BASE_DATA_CACHE[meta_file] = (mtime_ns, data)
 
 
 def load_base_data(
@@ -31,18 +48,15 @@ def load_base_data(
         return {}
     cached = _BASE_DATA_CACHE.get(meta_file)
     if cached is not None and cached[0] == st_mtime_ns:
-        return copy.deepcopy(cached[1])
+        return _copy_data(cached[1])
     try:
         raw = yaml_safe_load(meta_file.read_text())
     except (OSError, yaml.YAMLError):
         _BASE_DATA_CACHE.pop(meta_file, None)
         return {}
     data: dict[str, object] = raw if isinstance(raw, dict) else {}
-    if len(_BASE_DATA_CACHE) >= _BASE_DATA_CACHE_MAX:
-        _BASE_DATA_CACHE.clear()
-    _BASE_DATA_CACHE[meta_file] = (st_mtime_ns, data)
-    return copy.deepcopy(data)
-
+    _remember(meta_file, st_mtime_ns, data)
+    return _copy_data(data)
 
 
 def save_base_data(
@@ -57,10 +71,12 @@ def save_base_data(
         packed_write_base_data(path, data)
         return
     meta_file = path / base_marker_file
-    if data:
-        meta_file.write_text(yaml.safe_dump(data, sort_keys=False, default_flow_style=False))
-    else:
-        meta_file.write_text("\n")
+    text = yaml_safe_dump(data) if data else "\n"
+    with meta_file.open("w") as handle:
+        handle.write(text)
+        handle.flush()
+        mtime_ns = os.fstat(handle.fileno()).st_mtime_ns
+    _remember(meta_file, mtime_ns, _copy_data(data))
 
 
 def ensure_base_marker(
