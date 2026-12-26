@@ -6,6 +6,9 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from homebase.core.models import PaneRef
 from homebase.ui.sync import pane_probe as pp
@@ -416,6 +419,7 @@ class _HerdrApp(_StartApp):
         self.active_rows = [_Row(p) for p in rows]
         self.archived_rows: list[_Row] = []
         self.done: list[dict[Path, list[PaneRef]]] = []
+        self.ctx = SimpleNamespace(property_defs=[])
         self.failed = threading.Event()
         self.finished = threading.Event()
 
@@ -453,7 +457,9 @@ def test_start_probe_maps_herdr_panes_without_tmux(monkeypatch, tmp_path: Path) 
     monkeypatch.setattr(pp, "herdr_socket_path", lambda: tmp_path / "sock")
     monkeypatch.setattr(
         pp, "herdr_list_panes",
-        lambda: [_herdr_pane(proj / "sub"), _herdr_pane(other, "w1:p2")],
+        lambda *, with_commands: [
+            _herdr_pane(proj / "sub"), _herdr_pane(other, "w1:p2")
+        ],
     )
     app = _HerdrApp([proj])
     pp.start_probe_open_panes(app)
@@ -467,7 +473,7 @@ def test_start_probe_fails_when_every_source_fails(monkeypatch, tmp_path: Path) 
     proj = tmp_path / "proj"
     proj.mkdir()
 
-    def broken() -> list[PaneRef]:
+    def broken(*, with_commands: bool) -> list[PaneRef]:
         raise pp.HerdrError("down")
 
     monkeypatch.setattr(pp, "_tmux_target", lambda app: None)
@@ -479,3 +485,23 @@ def test_start_probe_fails_when_every_source_fails(monkeypatch, tmp_path: Path) 
     assert app.finished.wait(5)
     assert app.failed.is_set() and app.done == []
     assert app.pane_probe_next_due_at == 1060.0
+
+
+@pytest.mark.parametrize(
+    ("query_type", "expected"),
+    [
+        ("editor_commands", True),
+        ("herdr_editor_commands", True),
+        ("tmux_editor_commands", False),
+        ("herdr_open_panes", False),
+    ],
+)
+def test_herdr_commands_are_read_only_for_editor_queries(
+    query_type: str, expected: bool
+) -> None:
+    defs = [
+        SimpleNamespace(queries=()),
+        SimpleNamespace(queries=({"type": query_type, "commands": ["nvim"]},)),
+    ]
+    app = SimpleNamespace(ctx=SimpleNamespace(property_defs=defs))
+    assert pp._herdr_commands_needed(app) is expected

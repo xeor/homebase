@@ -79,6 +79,11 @@ def test_list_panes(tmp_path: Path) -> None:
     assert out[1].target == "w1:1.1"
     assert all(p.source == "herdr" for p in out)
 
+    fake.calls.clear()
+    quick = panes.list_panes(with_commands=False, call=fake)
+    assert [(p.pane_id, p.command) for p in quick] == [("w2:p3", ""), ("w1:p1", "")]
+    assert "pane.process_info" not in {method for method, _params in fake.calls}
+
 
 def test_list_panes_survives_process_info_errors(tmp_path: Path) -> None:
     fake = FakeHerdr(

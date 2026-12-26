@@ -90,8 +90,13 @@ def _with_command(call: HerdrCall, ref: PaneRef, pane: dict[str, Any]) -> PaneRe
     return replace(ref, command=pane_command(pane, _process_info(call, ref.pane_id)))
 
 
-def list_panes(*, call: HerdrCall = herdr_client.call) -> list[PaneRef]:
-    """All panes of the herdr server, focused pane first."""
+def list_panes(
+    *, with_commands: bool = True, call: HerdrCall = herdr_client.call
+) -> list[PaneRef]:
+    """All panes of the herdr server, focused pane first. The running commands
+    cost one extra request per pane."""
+    if not with_commands:
+        return [ref for ref, _pane in _panes_without_command(call)]
     return [_with_command(call, ref, pane) for ref, pane in _panes_without_command(call)]
 
 

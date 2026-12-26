@@ -12,11 +12,13 @@ from ...core.constants import TMUX_PROBE_TIMEOUT_S
 from ...core.models import PaneRef
 from ...herdr.client import HerdrError, is_inside_herdr
 from ...herdr.client import socket_path as herdr_socket_path
+from ...herdr.panes import HERDR_SOURCE
 from ...herdr.panes import list_panes as herdr_list_panes
 from ...tmux.external import (
     external_tmux_command_prefix_and_session,
     is_inside_current_tmux_pane,
 )
+from .indicator_queries import EDITOR_QUERIES
 
 
 @functools.lru_cache(maxsize=8192)
@@ -108,9 +110,19 @@ def _tmux_panes(tmux_prefix: list[str], session_target: str) -> list[PaneRef]:
     return out
 
 
-def _herdr_panes() -> list[PaneRef]:
+def _herdr_commands_needed(app: Any) -> bool:
+    """True when a property looks at what runs in herdr panes."""
+    wanted = {kind for kind, source in EDITOR_QUERIES.items() if source in ("", HERDR_SOURCE)}
+    return any(
+        str(query.get("type", "")).strip() in wanted
+        for prop in app.ctx.property_defs
+        for query in prop.queries
+    )
+
+
+def _herdr_panes(with_commands: bool) -> list[PaneRef]:
     try:
-        return herdr_list_panes()
+        return herdr_list_panes(with_commands=with_commands)
     except HerdrError as exc:
         raise RuntimeError(f"herdr pane probe failed: {exc}") from exc
 
@@ -173,7 +185,8 @@ def start_probe_open_panes(app: Any) -> None:
             if tmux_target is not None:
                 sources.append(lambda: _tmux_panes(*tmux_target))
             if use_herdr:
-                sources.append(_herdr_panes)
+                with_commands = _herdr_commands_needed(app)
+                sources.append(lambda: _herdr_panes(with_commands))
             errors: list[str] = []
             for source in sources:
                 try:
