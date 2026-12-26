@@ -52,7 +52,7 @@ def _archive_now_iso() -> str:
 
 
 def load_base_meta(path: Path) -> tuple[list[str], str, bool]:
-    return metadata_utils.extract_base_meta_fields(load_base_data(path))
+    return metadata_utils.extract_base_meta_fields(_read_base_data(path))
 
 
 def base_meta_issues(path: Path) -> list[tuple[str, str, str]]:
@@ -130,6 +130,16 @@ def base_meta_health(path: Path) -> tuple[str, str]:
 
 def load_base_data(path: Path) -> dict[str, object]:
     return metadata_store.load_base_data(
+        path,
+        is_packed_archive_path=_is_packed_archive_path,
+        packed_read_base_data=_packed_read_base_data,
+        base_marker_file=BASE_MARKER_FILE,
+    )
+
+
+def _read_base_data(path: Path) -> dict[str, object]:
+    """Like ``load_base_data`` without the copy: never change the result."""
+    return metadata_store.read_base_data(
         path,
         is_packed_archive_path=_is_packed_archive_path,
         packed_read_base_data=_packed_read_base_data,
@@ -407,7 +417,7 @@ def save_base_worktree(
 
 
 def load_base_worktree(path: Path) -> dict[str, str] | None:
-    data = load_base_data(path)
+    data = _read_base_data(path)
     raw = data.get("worktree")
     if not isinstance(raw, dict):
         return None
@@ -433,7 +443,7 @@ def load_base_repo_dir(path: Path) -> str:
     """Return the project's configured repo subpath (relative). Empty
     string means 'not configured' — callers should treat the project
     as having no git repo to show."""
-    data = load_base_data(path)
+    data = _read_base_data(path)
     raw = data.get("repo_dir")
     if not isinstance(raw, str):
         return ""

@@ -106,3 +106,16 @@ def test_base_meta_signature_for_packed_archive(tmp_path: Path) -> None:
     assert sig[0] == "packed"
     packed.write_bytes(b"xy")
     assert metadata_api.base_meta_signature(packed) != sig
+
+
+def test_changing_a_loaded_value_does_not_change_the_next_read(tmp_path: Path) -> None:
+    (tmp_path / ".base.yaml").write_text(
+        "tags: [a]\nworktree:\n  of: foo\n  branch: x\n", encoding="utf-8"
+    )
+    metadata_api.load_base_meta(tmp_path)[0].append("b")
+    block = metadata_api.load_base_worktree(tmp_path)
+    assert block is not None
+    block["of"] = "changed"
+
+    assert metadata_api.load_base_meta(tmp_path)[0] == ["a"]
+    assert metadata_api.load_base_worktree(tmp_path) == {"of": "foo", "branch": "x"}

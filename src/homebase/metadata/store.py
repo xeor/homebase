@@ -38,6 +38,25 @@ def load_base_data(
     packed_read_base_data: Callable[[Path], dict[str, object]],
     base_marker_file: str,
 ) -> dict[str, object]:
+    """The project's metadata, free for the caller to change."""
+    return _copy_data(
+        read_base_data(
+            path,
+            is_packed_archive_path=is_packed_archive_path,
+            packed_read_base_data=packed_read_base_data,
+            base_marker_file=base_marker_file,
+        )
+    )
+
+
+def read_base_data(
+    path: Path,
+    *,
+    is_packed_archive_path: Callable[[Path], bool],
+    packed_read_base_data: Callable[[Path], dict[str, object]],
+    base_marker_file: str,
+) -> dict[str, object]:
+    """The remembered metadata itself, not a copy: never change the result."""
     if is_packed_archive_path(path):
         return packed_read_base_data(path)
     meta_file = path / base_marker_file
@@ -48,7 +67,7 @@ def load_base_data(
         return {}
     cached = _BASE_DATA_CACHE.get(meta_file)
     if cached is not None and cached[0] == st_mtime_ns:
-        return _copy_data(cached[1])
+        return cached[1]
     try:
         raw = yaml_safe_load(meta_file.read_text())
     except (OSError, yaml.YAMLError):
@@ -56,7 +75,7 @@ def load_base_data(
         return {}
     data: dict[str, object] = raw if isinstance(raw, dict) else {}
     _remember(meta_file, st_mtime_ns, data)
-    return _copy_data(data)
+    return data
 
 
 def save_base_data(
