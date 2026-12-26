@@ -445,8 +445,8 @@ def test_plan_steps_include_git_worktree_add(tmp_path: Path) -> None:
     target = tmp_path / "foo-featx"
     steps = screen._plan_steps_lines("worktree", target)
     text = "\n".join(steps)
-    assert "git -C <foo/repo> worktree add -b featx" in text
-    assert "/foo-featx/repo" in text
+    assert "git -C <foo/repo> worktree add" in text
+    assert "/foo-featx/repo [dim](branch featx, created if missing)" in text
     assert "worktree block + repo_dir" in text
 
 

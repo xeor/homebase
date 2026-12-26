@@ -9,7 +9,7 @@ from rich.text import Text
 from textual.containers import Vertical
 from textual.widgets import Button, Static, Tab, Tabs
 
-from ...core.constants import COLOR_DYNAMIC_FILE_HEX
+from ...core.constants import COLOR_FILE_TAB_HEX
 from ...core.models import ProjectRow
 from ...core.utils import (
     WIDGET_API_ERRORS,
@@ -34,7 +34,7 @@ def update_readme_tab_state(app: Any) -> None:
     for tab in app.query_one("#side_selected_tabs", Tabs).query(Tab):
         if tab.id in available:
             label, exists = available[tab.id]
-            tab.label = Text(label, style=COLOR_DYNAMIC_FILE_HEX if exists else "dim")
+            tab.label = Text(label, style=COLOR_FILE_TAB_HEX if exists else "dim")
     app.side_tab_labels_shown = available
 
 
@@ -436,7 +436,7 @@ def run_readme_button_action(app: Any, action_id: str, *, level_warn: str) -> No
         app._set_runtime_status("no focused project", level_warn, ttl_s=4.0)
         return
     if selected.packed:
-        app._set_runtime_status("README.md cannot be created for packed archive", level_warn, ttl_s=6.0)
+        app._set_runtime_status("README.md cannot be created or edited in a packed archive", level_warn, ttl_s=6.0)
         return
     try:
         if not selected.path.is_dir():

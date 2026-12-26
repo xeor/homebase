@@ -61,7 +61,7 @@ def _cache_worker_lines(
     app: Any, cache_max_age_s: int, cache_bg_refresh_s: int
 ) -> list[str]:
     out = [
-        f"policy: max_age={cache_max_age_s}s background_refresh={cache_bg_refresh_s}s",
+        f"policy: max_age={cache_max_age_s}s change_check={cache_bg_refresh_s}s",
         f"cache epoch: {app.cache_refresh_epoch}",
         f"cache worker: {'running' if app.cache_worker_running else 'idle'}",
     ]

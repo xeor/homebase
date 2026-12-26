@@ -460,7 +460,7 @@ def _run_custom_target_joined(
             terminate_on_quit=True,
         )
         app._log(
-            f"custom target action started: {action_id} (1/{len(targets)})",
+            f"custom target action started: {action_id} (1 command, {len(targets)} targets)",
             "info",
         )
     except (subprocess.SubprocessError, OSError, ValueError) as exc:

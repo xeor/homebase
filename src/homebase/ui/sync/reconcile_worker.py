@@ -236,7 +236,7 @@ def on_reconcile_rows_done(
             "reconcile inconsistency streak reached threshold -> cache refresh"
         )
         app._start_cache_refresh("hard inconsistency", force=True)
-        app._log("hard inconsistency detected, running full reconcile", level_warn)
+        app._log("hard inconsistency detected, running full rescan", level_warn)
         app._refresh_side()
     if mode in {mode_active, mode_archive}:
         interval_s = app._effective_reconcile_wait_s(mode)

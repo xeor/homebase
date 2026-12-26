@@ -195,7 +195,7 @@ class TagPlanScreen(LargeModalScreen[dict[str, str] | None]):
             f"[{COLOR_SUCCESS_HEX}]light green[/]=all\n"
             "legend blank: [white]\\[ ][/] means keep + no existing tag\n"
             "cycle rules: white=[ ]<->+  blue=[=,+,-]  green=[=,-]\n"
-            "others: non-selected projects using this tag"
+            "others: other projects in this view with this tag"
         )
 
     def _format_row(self, row: tag_tree_view.TreeRow, is_cursor: bool) -> str:
@@ -454,7 +454,7 @@ class TagPlanScreen(LargeModalScreen[dict[str, str] | None]):
             ConfirmScreen(
                 f"Delete tag '{tag}' from all projects?",
                 "[cyan]effect[/]: removes this tag from active + archived project metadata\n"
-                "[cyan]kept[/]: project folders/files are not modified",
+                "[cyan]kept[/]: everything except the tags in .base.yaml",
             ),
             lambda ok, tag_name=tag: self._on_delete_tag_confirm(ok, tag_name),
         )

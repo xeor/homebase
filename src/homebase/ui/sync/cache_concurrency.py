@@ -50,7 +50,7 @@ def paint_banner(app: Any) -> None:
         f"⚠ cache schema drift detected ({drift_count}x): "
         f"on-disk v{observed} vs expected v{expected} [{kind}] — "
         f"another b process is fighting over the cache; "
-        f"see Info → Cache tab  ·  ctrl+y to dismiss"
+        f"see Info → Runtime tab  ·  ctrl+y to dismiss"
     )
     banner.add_class("visible")
 

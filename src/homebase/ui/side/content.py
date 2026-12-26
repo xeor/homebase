@@ -12,10 +12,8 @@ from typing import Any, Callable
 from ...core.constants import (
     COLOR_ACCENT_HEX,
     COLOR_ARCHIVE_HEX,
-    COLOR_DYNAMIC_ENV_HEX,
-    COLOR_DYNAMIC_FILE_HEX,
-    COLOR_DYNAMIC_STATE_HEX,
     COLOR_ERROR_HEX,
+    COLOR_FILE_TAB_HEX,
     COLOR_INFO_HEX,
     COLOR_SUCCESS_HEX,
     COLOR_WARN_HEX,
@@ -75,10 +73,10 @@ def cheat_columns(
 ) -> tuple[str, str]:
     left: list[str] = []
     left.append("- ctrl+n           create new project")
-    left.append("- enter            open selected row")
+    left.append("- enter            run the selected hotbar action, else open row")
     left.append("- ctrl+s           sort picker")
     left.append("- ctrl+f           saved filters (multi OR, save current)")
-    left.append("- ctrl+c           reset view (clear query, jump top)")
+    left.append("- ctrl+c           reset view (clear query and selection, jump top)")
     left.append("- ctrl+l           cycle side tabs")
     left.append("- ctrl+k           cycle side tabs (reverse)")
     left.append("- ctrl+d           switch active/archive view")
@@ -112,7 +110,7 @@ def cheat_columns(
     left.append("- dynamic properties are defined in .homebase/config.yaml")
     left.append("- metadata issues are explained in Selected -> Overview")
     left.append("")
-    left.append("- filter syntax (combine with AND/OR and parentheses):")
+    left.append("- filter syntax (space = and, OR or | = or, parentheses group):")
     left.append("  #tag                 exact tag")
     left.append("  #lang*               tag glob (* ? [..] supported)")
     left.append("  ##group              tag tree (parent + descendants)")
@@ -128,7 +126,7 @@ def cheat_columns(
     left.append("  -.tmp                exclude rows with .tmp suffix")
     left.append("  -##cod*              exclude any tag in the 'cod*' tree")
     left.append("  -@stale              exclude rows matching the saved 'stale' filter")
-    left.append("- column-specific syntax (:key matches a table column id):")
+    left.append("- fields (:created :modified :active :tags :properties :repo :worktree-of):")
     left.append("  :tags=0              rows with no tags")
     left.append("  :tags>4              rows with more than 4 tags")
     left.append("  :properties=0        rows with no properties")
@@ -142,7 +140,7 @@ def cheat_columns(
     left.append("  :created=2025-01     created in Jan 2025")
     left.append("  :created=2025-01-05  created on exact date")
     left.append("  :created<=2025       created in/before year 2025")
-    left.append("- operators for :key: = != < <= > >=")
+    left.append("- operators: = != < <= > >= (only = for relative spans, :repo and :worktree-of)")
     left.append("")
     left.append("- color legend (meaning-bearing colors):")
     left.append(
@@ -164,14 +162,9 @@ def cheat_columns(
         f"  [{COLOR_ARCHIVE_HEX}]archive purple[/] ({COLOR_ARCHIVE_HEX}): archive-mode context, archive-specific state"
     )
     left.append(
-        f"  [{COLOR_DYNAMIC_ENV_HEX}]dynamic env orange[/] ({COLOR_DYNAMIC_ENV_HEX}): env/tmux-driven dynamic properties"
+        f"  [{COLOR_FILE_TAB_HEX}]file blue[/] ({COLOR_FILE_TAB_HEX}): README and Notes tabs that have a file"
     )
-    left.append(
-        f"  [{COLOR_DYNAMIC_FILE_HEX}]dynamic file blue[/] ({COLOR_DYNAMIC_FILE_HEX}): file-probe dynamic properties"
-    )
-    left.append(
-        f"  [{COLOR_DYNAMIC_STATE_HEX}]dynamic state violet[/] ({COLOR_DYNAMIC_STATE_HEX}): state/health dynamic properties"
-    )
+    left.append("  properties use properties.<KEY>.color from .homebase/config.yaml")
     left.append("")
     left.append("- date column styles (table.columns_style.date):")
     date_styles = getattr(app, "table_date_color_ranges", {})

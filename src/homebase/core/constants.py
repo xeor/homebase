@@ -98,9 +98,7 @@ COLOR_AGE_UNIT_HEX = "#7CFC7C"
 COLOR_NAV_HEX = "#4DA3FF"
 COLOR_INTERACTIVE_HEX = "#3BC9B5"
 COLOR_ARCHIVE_HEX = "#8D84C6"
-COLOR_DYNAMIC_ENV_HEX = "#FFB347"
-COLOR_DYNAMIC_FILE_HEX = "#4DA3FF"
-COLOR_DYNAMIC_STATE_HEX = "#8D84C6"
+COLOR_FILE_TAB_HEX = "#4DA3FF"
 COLOR_PENDING_HEX = "#9AA0A6"
 COLOR_WORKTREE_PARENT_HEX = "#8D84C6"
 
@@ -144,7 +142,7 @@ BUILTIN_ACTIONS: dict[str, BuiltinActionMeta] = {
     "notes_create": BuiltinActionMeta(
         id="notes_create",
         default_label="Create Notes markdown",
-        help_text="Create note file from notes template",
+        help_text="Create the note file with notes.create_command",
         scope="target",
         view_scope=("active", "archive"),
         default_confirm_prompt=None,
@@ -152,7 +150,7 @@ BUILTIN_ACTIONS: dict[str, BuiltinActionMeta] = {
     "notes_open": BuiltinActionMeta(
         id="notes_open",
         default_label="Open Notes markdown",
-        help_text="Open note file from notes template",
+        help_text="Open the note file with notes.open_command",
         scope="target",
         view_scope=("active", "archive"),
         default_confirm_prompt=None,
@@ -176,7 +174,7 @@ BUILTIN_ACTIONS: dict[str, BuiltinActionMeta] = {
     "hooks_refresh": BuiltinActionMeta(
         id="hooks_refresh",
         default_label="Refresh hooks on target",
-        help_text="Re-run refresh logic for refreshable post-hooks on the target rows",
+        help_text="Re-run refresh of post-hooks on the target rows",
         scope="target",
         view_scope=("active", "archive"),
         default_confirm_prompt=None,
@@ -184,7 +182,7 @@ BUILTIN_ACTIONS: dict[str, BuiltinActionMeta] = {
     "hooks_refresh_view": BuiltinActionMeta(
         id="hooks_refresh_view",
         default_label="Refresh hooks for current view",
-        help_text="Re-run refresh logic for refreshable post-hooks across all rows in view",
+        help_text="Re-run refresh of post-hooks on every project in this view, also filtered-out ones",
         scope="workspace",
         view_scope=("active", "archive"),
         default_confirm_prompt=None,
@@ -312,7 +310,7 @@ BUILTIN_ACTIONS: dict[str, BuiltinActionMeta] = {
     "full_reconcile": BuiltinActionMeta(
         id="full_reconcile",
         default_label="Full reconcile (force rescan)",
-        help_text="Run full reconcile scan now",
+        help_text="Full workspace rescan (same as Refresh cache)",
         scope="workspace",
         view_scope=("active", "archive"),
         default_confirm_prompt=None,
@@ -549,7 +547,7 @@ OPEN_MODE_PROFILES: list[dict[str, object]] = [
     },
     {
         "id": "tmux_tab_load_or_goto",
-        "name": "Open new tab + tmux load, or goto loaded",
+        "name": "Goto existing tmux tab, else open new tab + tmux load",
         "note": "goto-or-load",
         "use_tmux": True,
         "run_load": True,

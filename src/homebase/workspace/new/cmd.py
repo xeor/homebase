@@ -164,6 +164,12 @@ def _resolve_base_key(child_key: str, sources_cfg: dict[str, dict]) -> str | Non
     return base_key
 
 
+def _template_text(plan: NewPlan) -> str:
+    if f"apply template {plan.template}" in plan.steps:
+        return plan.template
+    return f"{plan.template} (ignored, only the empty source applies one)"
+
+
 def format_summary(plan: NewPlan) -> str:
     """Multi-line human summary of a successful creation. Shared by
     the CLI dispatcher (``_process_item``) and the TUI bridge so both
@@ -175,7 +181,7 @@ def format_summary(plan: NewPlan) -> str:
     if plan.tags:
         lines.append(f"  tags:     {', '.join(plan.tags)}")
     if plan.template:
-        lines.append(f"  template: {plan.template}")
+        lines.append(f"  template: {_template_text(plan)}")
     if plan.steps:
         lines.append("  steps:")
         for step in plan.steps:
@@ -190,7 +196,7 @@ def _print_plan(plan: NewPlan) -> None:
     if plan.tags:
         print(f"tags:     {list(plan.tags)}")
     if plan.template:
-        print(f"template: {plan.template}")
+        print(f"template: {_template_text(plan)}")
     print("steps:")
     for step in plan.steps:
         print(f"  - {step}")

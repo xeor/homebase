@@ -462,7 +462,7 @@ def run_daemon_screen(base_dir: Path) -> int:
     finally:
         stop.set()
         if worker.is_alive():
-            print("b daemon - stopping, waiting for the running scan", flush=True)
+            print("b daemon - stopping", flush=True)
         worker.join(timeout=STOP_WAIT_S)
         lock.close()
     return result[0] if result else 0

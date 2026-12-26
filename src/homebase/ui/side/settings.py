@@ -128,7 +128,7 @@ def settings_general_info_text(app: Any, *, base_dir: Path) -> str:
         f"[cyan]saved filters[/]: {len(app.ctx.saved_filter_queries)}",
         f"[cyan]suffixes[/]: {len(app.ctx.suffixes)}",
         f"[cyan]custom actions[/]: {len(app.custom_actions)}",
-        f"[cyan]key bindings[/]: {len(custom_hotkeys)}",
+        f"[cyan]favorites[/]: {len(custom_hotkeys)}",
     ]
     return "\n".join(lines)
 

@@ -49,7 +49,7 @@ class PaneChoiceScreen(LargeModalScreen[str | None]):
                 [
                     ("type", "filter"),
                     ("ctrl+c", "clear filter"),
-                    ("up/down", "window"),
+                    ("up/down", "tab"),
                     ("left/right", "pane"),
                     ("enter", "select"),
                     ("esc", "cancel"),
@@ -242,7 +242,7 @@ class PaneChoiceScreen(LargeModalScreen[str | None]):
         if len(groups) > max_rows:
             start = self.list_scroll_offset + 1
             end = self.list_scroll_offset + len(window)
-            lines.append(f"showing windows {start}-{end} of {len(groups)}")
+            lines.append(f"showing tabs {start}-{end} of {len(groups)}")
 
         current = groups[self.row_index][1][self.col_index]
         lines.append("")

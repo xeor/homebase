@@ -58,8 +58,8 @@ _TOGGLES: tuple[_ToggleSpec, ...] = (
         "Prefix the folder name with today's date (year-month-day, ISO).",
     ),
     _ToggleSpec(
-        "cd", "open shell after create", True,
-        "Spawn a shell inside the new project after creation.",
+        "cd", "open project after create", True,
+        "Close b and open the new project with the current open mode.",
     ),
     _ToggleSpec(
         "archive", "send to _archive/", False,
@@ -108,7 +108,7 @@ _SECTION_HELP: dict[int, str] = {
     SECTION_INPUT: "Project input — URL, path, or bare name. Source is auto-detected from the shape.",
     SECTION_NAME: "Name override — optional. Leave blank to let the source infer the name.",
     # toggles rendered per-toggle from _TOGGLES.help
-    SECTION_TAGS: "Tags — space/enter opens the tag picker.",
+    SECTION_TAGS: "Tags — space opens the tag picker.",
     # template rendered per-template below
 }
 
@@ -780,7 +780,7 @@ class NewProjectScreen(ModalScreen[dict[str, object] | None]):
             steps.append(f"git clone {raw_display} {target}/repo")
             if raw:
                 steps.append(
-                    "[dim red]   (no adapter rule matched — clones raw URL as-is)[/]"
+                    "[dim red]   (not a git URL: create will fail)[/]"
                 )
         steps.append(f"write {target.name}/.base.yaml")
         return steps
@@ -817,7 +817,8 @@ class NewProjectScreen(ModalScreen[dict[str, object] | None]):
         parent = self._derived_worktree_parent_name() or "?"
         return [
             f"mkdir {target}",
-            f"git -C <{parent}/repo> worktree add -b {branch} {target}/repo",
+            f"git -C <{parent}/repo> worktree add {target}/repo "
+            f"[dim](branch {branch}, created if missing)[/]",
             f"write {target.name}/.base.yaml (worktree block + repo_dir)",
         ]
 
@@ -841,20 +842,24 @@ class NewProjectScreen(ModalScreen[dict[str, object] | None]):
             return self._steps_for_worktree(target)
         return [f"create {target} via [bold]{eff_source}[/]"]
 
-    def _modifier_step_lines(self) -> list[str]:
+    def _modifier_step_lines(self, base: str) -> list[str]:
         out: list[str] = []
         if self.selected_tags:
             out.append(f"set tags {sorted(self.selected_tags)}")
         tmpl = self._current_template()
         if tmpl:
-            out.append(f"apply template {tmpl}")
+            out.append(
+                f"apply template {tmpl}"
+                if base == "empty"
+                else f"[dim]template {tmpl} ignored (only the empty source applies one)[/]"
+            )
         if self.toggle_values.get("archive"):
             out.append(
                 f"[dim](archive rewrite → lands under "
                 f"{self.base_dir_ref / ARCHIVE_DIR_NAME}/<year>/<date>_<name>)[/]"
             )
         if self.toggle_values.get("cd"):
-            out.append("spawn shell in project")
+            out.append("open project with the current open mode")
         return out
 
     def _plan_steps_lines(self, eff_source: str, target: Path) -> list[str]:
@@ -868,7 +873,7 @@ class NewProjectScreen(ModalScreen[dict[str, object] | None]):
         raw_display = raw or "<input>"
         base = self._resolve_base_key(eff_source) or eff_source
         steps = self._base_plan_steps(base, raw, raw_display, target, eff_source)
-        steps.extend(self._modifier_step_lines())
+        steps.extend(self._modifier_step_lines(base))
         return steps
 
     def _template_details_text(self, key: str | None) -> str:
@@ -1061,7 +1066,7 @@ class NewProjectScreen(ModalScreen[dict[str, object] | None]):
         tag_cursor = ">" if self.focus_section == SECTION_TAGS else " "
         tag_summary = ", ".join(sorted(self.selected_tags)) or "-"
         tag_hint = (
-            " [dim](space/enter to edit)[/]"
+            " [dim](space to edit)[/]"
             if self.focus_section == SECTION_TAGS
             else ""
         )
@@ -1156,7 +1161,7 @@ class NewProjectScreen(ModalScreen[dict[str, object] | None]):
         if not resolved or target is None:
             return "Waiting for name…"
         if target.exists():
-            return f"[bold yellow]Will open existing[/] {resolved}"
+            return f"[bold red]Already exists, create will fail:[/] {resolved}"
         return (
             f"Will create [bold green]{resolved}[/] using "
             f"[bold cyan]{eff_source}[/]"

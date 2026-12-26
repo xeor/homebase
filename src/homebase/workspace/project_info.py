@@ -183,7 +183,12 @@ def _tags_props_lines(
 def _meta_issue_fix_lines(
     code: str, base_marker_file: str, legacy_base_marker_file: str
 ) -> list[str]:
-    if code in {"legacy_only", "legacy_conflict"}:
+    if code == "legacy_only":
+        return [
+            f"    [magenta]fix[/]: rename {legacy_base_marker_file} to {base_marker_file}",
+            "    [magenta]auto-fix[/]: Actions -> Rename .base.yml -> .base.yaml",
+        ]
+    if code == "legacy_conflict":
         return [
             f"    [magenta]fix[/]: merge metadata into {base_marker_file} "
             f"and remove {legacy_base_marker_file}",
@@ -197,12 +202,12 @@ def _meta_issue_fix_lines(
     if code == "invalid_yaml":
         return [
             "    [magenta]fix[/]: correct YAML syntax so file parses",
-            "    [magenta]auto-fix[/]: no (Actions -> open meta file)",
+            "    [magenta]auto-fix[/]: no (Actions -> Open .base.yaml and review warnings)",
         ]
     if code == "invalid_root":
         return [
             "    [magenta]fix[/]: use mapping root (key: value), not list/scalar",
-            "    [magenta]auto-fix[/]: no (Actions -> open meta file)",
+            "    [magenta]auto-fix[/]: no (Actions -> Open .base.yaml and review warnings)",
         ]
     if code == "schema_warn":
         return [

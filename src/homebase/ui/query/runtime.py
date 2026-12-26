@@ -106,7 +106,7 @@ def _render_token(
         pieces.append(_styled_chunk(token[1:], body_color, cursor, offset + 1, esc))
         return "".join(pieces)
     # Boolean / grouping tokens stay neutral.
-    if token.upper() in {"OR", "AND"} or token in {"(", ")", "|"}:
+    if token.upper() == "OR" or token in {"(", ")", "|"}:
         return _styled_chunk(token, color_op, cursor, offset, esc)
     return _styled_chunk(token, None, cursor, offset, esc)
 
