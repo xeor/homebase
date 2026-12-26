@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,12 +10,13 @@ from homebase.ui.query import selection_events
 from homebase.ui.side import panel
 
 
-def _highlight(tab: str) -> list[str]:
+def _highlight(tab: str, *, main_tab: str = "selected", moved_s_ago: float = 60.0) -> list[str]:
     calls: list[str] = []
     path = Path("/base/b")
     app = SimpleNamespace(
-        side_main_tab="selected",
+        side_main_tab=main_tab,
         side_selected_tab=tab,
+        _cursor_moved_at=time.monotonic() - moved_s_ago,
         view_mode="active",
         selected_path=Path("/base/a"),
         _readme_nav_allow_until=float("inf"),
@@ -44,6 +46,11 @@ def test_cursor_move_defers_slow_side_tabs(tab: str) -> None:
 
 def test_cursor_move_updates_the_overview_at_once() -> None:
     assert _highlight("overview") == ["now"]
+
+
+@pytest.mark.parametrize("main_tab", ["selected", "info", "settings"])
+def test_side_panel_waits_while_the_cursor_keeps_moving(main_tab: str) -> None:
+    assert _highlight("overview", main_tab=main_tab, moved_s_ago=0.0) == ["soon"]
 
 
 def test_details_done_keeps_a_newer_selection() -> None:

@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ...core.constants import SIDE_DEBOUNCED_TABS
+from ...core.constants import SIDE_DEBOUNCED_TABS, UI_SIDE_DEBOUNCE_S
 from ..table.row_helpers import index_of_path
 
 
@@ -71,7 +71,11 @@ def _commit_selected_row(app: Any, path: Path) -> None:
     app._restore_pending[app.view_mode] = False
     app._restore_apply_scroll[app.view_mode] = False
     app._mark_state_dirty()
-    if app.side_main_tab == "selected" and app.side_selected_tab in SIDE_DEBOUNCED_TABS:
+    now = time.monotonic()
+    keeps_moving = now - app._cursor_moved_at < UI_SIDE_DEBOUNCE_S
+    app._cursor_moved_at = now
+    slow_tab = app.side_main_tab == "selected" and app.side_selected_tab in SIDE_DEBOUNCED_TABS
+    if slow_tab or keeps_moving:
         app._refresh_side_soon()
     else:
         app._refresh_side()
