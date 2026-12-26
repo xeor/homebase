@@ -103,9 +103,6 @@ def test_archive_extract_single_root_extracts_root(tmp_path: Path) -> None:
         info.size = len(payload)
         tf.addfile(info, fileobj=BytesIO(payload))
 
-    def validate(_p: Path) -> list[tarfile.TarInfo]:
-        return []
-
     def safe_extract(p: Path, dst: Path) -> None:
         with tarfile.open(p, "r:gz") as tf:
             tf.extractall(dst)
@@ -114,8 +111,7 @@ def test_archive_extract_single_root_extracts_root(tmp_path: Path) -> None:
         src,
         "test-",
         tmp_path,
-        validate_tar_archive_members=validate,
-        safe_extract_tar_to_dir=safe_extract,
+        extract_tar_to_dir=safe_extract,
     )
     assert root.is_dir()
     assert (root / "data.txt").read_bytes() == payload
@@ -147,6 +143,5 @@ def test_archive_extract_single_root_rejects_multi_root(tmp_path: Path) -> None:
             src,
             "test-",
             tmp_path,
-            validate_tar_archive_members=lambda _p: [],
-            safe_extract_tar_to_dir=safe_extract,
+            extract_tar_to_dir=safe_extract,
         )

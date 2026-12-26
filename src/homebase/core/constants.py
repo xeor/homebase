@@ -55,6 +55,8 @@ REGRESSION_TEST_REPORT_FILE_NAME = "regression-test.yaml"
 NESTED_DISCOVERY_REPORT_FILE_NAME = "nested-discovery.yaml"
 DEBUG_TIMERS_LOG_FILE_NAME = "debug-timers.jsonl"
 ARCHIVE_DIR_NAME = "_archive"
+# Packs a third faster than the default (6) for about 5 % larger files.
+PACK_GZIP_LEVEL = 3
 PACKED_ARCHIVE_SUFFIX = ".tgz"
 TMUX_BIN_CANDIDATES = (
     "/opt/homebrew/bin/tmux",

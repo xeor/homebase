@@ -79,14 +79,6 @@ def _packed_cache_invalidate_path(path: Path) -> None:
     archive_io.invalidate_packed_cache_path(path)
 
 
-def _validate_tar_archive_members(path):
-    return archive_io.validate_tar_archive_members(path)
-
-
-def _safe_extract_tar_to_dir(path: Path, target_dir: Path) -> None:
-    archive_io.safe_extract_tar_to_dir(path, target_dir)
-
-
 def is_packed_archive_path(path: Path) -> bool:
     return core_utils.is_packed_archive_path(path, PACKED_ARCHIVE_SUFFIX)
 
@@ -182,8 +174,7 @@ def _archive_extract_single_root(
         src,
         tmp_prefix,
         tmp_parent,
-        validate_tar_archive_members=_validate_tar_archive_members,
-        safe_extract_tar_to_dir=_safe_extract_tar_to_dir,
+        extract_tar_to_dir=archive_io.extract_tar_to_dir,
     )
 
 

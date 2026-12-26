@@ -8,6 +8,9 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
+from ..core.constants import PACK_GZIP_LEVEL
+from .io import fast_gzip_args
+
 
 def archive_move_internal(
     base_dir: Path,
@@ -62,7 +65,16 @@ def archive_pack_internal(
         tar_bin = shutil.which("tar")
         if tar_bin is not None:
             proc = subprocess.run(
-                [tar_bin, "-czf", str(tmp), "-C", str(src.parent), src.name],
+                [
+                    tar_bin,
+                    "-c",
+                    *fast_gzip_args(tar_bin),
+                    "-f",
+                    str(tmp),
+                    "-C",
+                    str(src.parent),
+                    src.name,
+                ],
                 text=True,
                 encoding="utf-8",
                 errors="replace",
@@ -73,7 +85,7 @@ def archive_pack_internal(
                 err = (proc.stderr or "").strip() or (proc.stdout or "").strip() or "tar failed"
                 raise ValueError(err)
         else:
-            with tarfile.open(tmp, "w:gz") as tf:
+            with tarfile.open(tmp, "w:gz", compresslevel=PACK_GZIP_LEVEL) as tf:
                 tf.add(src, arcname=src.name)
         ensure_safe_cwd(base_dir, src)
         tmp.replace(target)

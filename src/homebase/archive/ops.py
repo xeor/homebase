@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
 import tarfile
 import tempfile
 from pathlib import Path
@@ -42,28 +41,11 @@ def archive_extract_single_root(
     tmp_prefix: str,
     tmp_parent: Path,
     *,
-    validate_tar_archive_members: Callable[[Path], list[tarfile.TarInfo]],
-    safe_extract_tar_to_dir: Callable[[Path, Path], None],
+    extract_tar_to_dir: Callable[[Path, Path], None],
 ) -> tuple[Path, Path]:
     tmp_dir = Path(tempfile.mkdtemp(prefix=tmp_prefix, dir=str(tmp_parent)))
     try:
-        _ = validate_tar_archive_members(src)
-        tar_bin = shutil.which("tar")
-        if tar_bin is not None:
-            proc = subprocess.run(
-                [tar_bin, "-xzf", str(src), "-C", str(tmp_dir)],
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                capture_output=True,
-                check=False,
-            )
-            if proc.returncode != 0:
-                err = (proc.stderr or "").strip() or (proc.stdout or "").strip() or "tar failed"
-                raise ValueError(err)
-        else:
-            safe_extract_tar_to_dir(src, tmp_dir)
-
+        extract_tar_to_dir(src, tmp_dir)
         roots = [path for path in tmp_dir.iterdir() if path.exists()]
         if len(roots) != 1:
             raise ValueError(f"packed archive must contain exactly one top-level root (got {len(roots)})")
