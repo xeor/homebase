@@ -1,17 +1,27 @@
 """Read/write the ``.base.yaml`` member of a packed (``.tgz``) archive.
 
 Sits in ``core`` so both ``archive`` and ``metadata`` can use it
-without violating the layering rules. Stdlib + PyYAML only."""
+without violating the layering rules. Stdlib + PyYAML only.
+
+An archive that has been edited here is *split*: ``<name>/.base.yaml`` is the
+first tar entry and has a gzip member of its own, the other files follow in
+the next member. Concatenated gzip members are one normal ``.tgz`` to every
+reader, but reading or replacing the metadata only touches the small first
+member. The gzip header of that member carries the marker file name."""
 from __future__ import annotations
 
+import gzip
 import io
 import os
+import shutil
 import tarfile
 import tempfile
 import threading
 import time
 import zlib
+from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 import yaml
 
@@ -105,6 +115,79 @@ def _packed_cache_put_data(key: tuple[str, int, int], data: dict[str, object]) -
         _PACKED_BASE_DATA_CACHE.pop(old, None)
 
 
+_READ_CHUNK = 64 * 1024
+_REWRITE_COMPRESS_LEVEL = 6
+
+
+@dataclass(frozen=True)
+class _MetaMember:
+    name: str
+    mode: int
+    raw: str
+    end: int  # file offset of the gzip member with the other files
+
+
+def _first_gzip_member(path: Path, *, base_marker_file: str) -> tuple[bytes, int] | None:
+    """Content and end offset of the first gzip member of a split archive."""
+    head = b"\x1f\x8b\x08\x08"  # gzip, deflate, only a file name in the header
+    name = base_marker_file.encode("latin-1") + b"\0"
+    with path.open("rb") as handle:
+        chunk = handle.read(_READ_CHUNK)
+        if not chunk.startswith(head) or chunk[10 : 10 + len(name)] != name:
+            return None
+        decoder = zlib.decompressobj(wbits=31)
+        content = bytearray()
+        while chunk and not decoder.eof:
+            content += decoder.decompress(chunk)
+            chunk = decoder.unused_data or handle.read(_READ_CHUNK)
+        end = handle.tell() - len(chunk)
+        # The other files must follow in a gzip member of their own.
+        return (bytes(content), end) if decoder.eof and chunk.startswith(head[:2]) else None
+
+
+def _read_meta_member(path: Path, *, base_marker_file: str) -> _MetaMember | None:
+    """The metadata of a split archive, or None when the archive is not split."""
+    try:
+        first = _first_gzip_member(path, base_marker_file=base_marker_file)
+        if first is None:
+            return None
+        with tarfile.open(fileobj=io.BytesIO(first[0]), mode="r:") as tf:
+            info = tf.getmembers()[0]
+            file_obj = tf.extractfile(info)
+            raw = file_obj.read().decode("utf-8", errors="replace") if file_obj else ""
+    except (*_ARCHIVE_READ_ERRORS, IndexError):
+        return None
+    return _MetaMember(info.name, info.mode, raw, first[1])
+
+
+def _write_meta_member(
+    dst: BinaryIO, name: str, mode: int, payload: bytes, *, base_marker_file: str
+) -> None:
+    info = tarfile.TarInfo(name=name)
+    info.size = len(payload)
+    info.mtime = int(time.time())
+    info.mode = mode
+    padding = -len(payload) % tarfile.BLOCKSIZE
+    with gzip.GzipFile(filename=base_marker_file, mode="wb", fileobj=dst) as gz:
+        gz.write(info.tobuf() + payload + b"\0" * padding)
+
+
+def _write_split(
+    path: Path, dst: BinaryIO, member: str, payload: bytes, *, base_marker_file: str
+) -> None:
+    """Write all of ``path`` to ``dst`` as a split archive with new metadata."""
+    with tarfile.open(path, "r:gz") as src:
+        members = src.getmembers()
+        mode = next(info.mode for info in members if info.name == member)
+        _write_meta_member(dst, member, mode, payload, base_marker_file=base_marker_file)
+        with tarfile.open(
+            fileobj=dst, mode="w:gz", compresslevel=_REWRITE_COMPRESS_LEVEL
+        ) as out:
+            for info in members:
+                if info.name != member:
+                    out.addfile(info, src.extractfile(info) if info.isfile() else None)
+
+
 def _packed_member_for_meta(path: Path, *, base_marker_file: str) -> str | None:
     key = _packed_cache_key(path)
     if key is not None and key in _PACKED_META_MEMBER_CACHE:
@@ -159,6 +242,15 @@ def packed_read_base_data(path: Path, *, base_marker_file: str) -> dict[str, obj
     if seeded_data is not None:
         return seeded_data
 
+    split = _read_meta_member(path, base_marker_file=base_marker_file)
+    if split is not None:
+        data = _parse_packed_raw(split.raw)
+        if key is not None:
+            _packed_cache_put_member(key, split.name)
+            _packed_cache_put_data(key, data)
+            _packed_memo_record(key, split.name, split.raw)
+        return dict(data)
+
     member = _packed_member_for_meta(path, base_marker_file=base_marker_file)
     if not member:
         _remember_empty(key)
@@ -189,35 +281,36 @@ def packed_write_base_data(
     *,
     base_marker_file: str,
 ) -> None:
-    invalidate_packed_cache_path(path)
-    member = _packed_member_for_meta(path, base_marker_file=base_marker_file)
+    split = _read_meta_member(path, base_marker_file=base_marker_file)
+    member = (
+        split.name
+        if split is not None
+        else _packed_member_for_meta(path, base_marker_file=base_marker_file)
+    )
     if not member:
         raise ValueError(f"missing {base_marker_file} in packed archive")
+    raw = yaml_safe_dump(data)
+    payload = raw.encode("utf-8")
     tmp_fd, tmp_name = tempfile.mkstemp(prefix=".pkg-meta-", suffix=".tgz", dir=str(path.parent))
-    os.close(tmp_fd)
     tmp_path = Path(tmp_name)
     try:
-        payload = yaml_safe_dump(data).encode("utf-8")
-        with tarfile.open(path, "r:gz") as src, tarfile.open(tmp_path, "w:gz") as dst:
-            for member_info in src.getmembers():
-                if member_info.name == member:
-                    info = tarfile.TarInfo(name=member_info.name)
-                    info.size = len(payload)
-                    info.mtime = int(time.time())
-                    info.mode = member_info.mode
-                    info.type = tarfile.REGTYPE
-                    dst.addfile(info, io.BytesIO(payload))
-                    continue
-                if not member_info.isfile():
-                    dst.addfile(member_info)
-                    continue
-                file_obj = src.extractfile(member_info)
-                if file_obj is None:
-                    dst.addfile(member_info)
-                else:
-                    dst.addfile(member_info, file_obj)
+        with os.fdopen(tmp_fd, "wb") as dst:
+            if split is None:
+                _write_split(path, dst, member, payload, base_marker_file=base_marker_file)
+            else:
+                _write_meta_member(
+                    dst, member, split.mode, payload, base_marker_file=base_marker_file
+                )
+                with path.open("rb") as src:
+                    src.seek(split.end)
+                    shutil.copyfileobj(src, dst, _READ_CHUNK * 16)
         tmp_path.replace(path)
         invalidate_packed_cache_path(path)
     finally:
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
+    key = _packed_cache_key(path)
+    if key is not None:
+        _packed_cache_put_member(key, member)
+        _packed_cache_put_data(key, _parse_packed_raw(raw))
+        _packed_memo_record(key, member, raw)
