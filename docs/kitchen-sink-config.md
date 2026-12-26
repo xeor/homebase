@@ -764,7 +764,7 @@ new_project:
   tags: []
   after_create: open
 
-# Persisted UI state.
+# UI state on the first start. The TUI saves its own in ui-state.json.
 state:
   view: active
   sort: last

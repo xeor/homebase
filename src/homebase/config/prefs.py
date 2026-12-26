@@ -554,8 +554,8 @@ def _sort_mode_ids() -> set[str]:
 
 
 def load_ui_state(base_dir: Path) -> dict[str, object]:
-    return config_store.load_ui_state_from_data(
-        load_global_config_dict(base_dir),
+    return config_store.normalize_loaded_ui_state(
+        config_store.read_ui_state(base_dir),
         state_key_side_main=STATE_KEY_SIDE_MAIN,
         state_key_side_selected=STATE_KEY_SIDE_SELECTED,
         state_key_side_info=STATE_KEY_SIDE_INFO,
@@ -572,9 +572,7 @@ def load_ui_state(base_dir: Path) -> dict[str, object]:
 
 
 def save_ui_state(base_dir: Path, state: dict[str, object]) -> None:
-    data = load_global_config_dict(base_dir)
-    out = config_store.save_ui_state_to_data(
-        data,
+    out = config_store.ui_state_to_save(
         state,
         state_key_side_main=STATE_KEY_SIDE_MAIN,
         state_key_side_selected=STATE_KEY_SIDE_SELECTED,
@@ -586,7 +584,7 @@ def save_ui_state(base_dir: Path, state: dict[str, object]) -> None:
         side_tab_events_default=SIDE_TAB_EVENTS_DEFAULT,
         side_tab_table_default=SIDE_TAB_TABLE_DEFAULT,
     )
-    save_global_config_dict(base_dir, out)
+    config_store.write_ui_state(base_dir, out)
 
 
 def load_saved_filter_queries(base_dir: Path) -> tuple[dict[str, str], list[str]]:

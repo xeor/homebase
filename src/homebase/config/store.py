@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 from re import Pattern
 
 import yaml
 
-from ..core.constants import GLOBAL_CONFIG_FILE_NAME, HOMEBASE_DIR_NAME
+from ..core.constants import GLOBAL_CONFIG_FILE_NAME, HOMEBASE_DIR_NAME, UI_STATE_FILE_NAME
 from ..core.yaml_io import yaml_safe_dump, yaml_safe_load
 
 _GLOBAL_CONFIG_BASE: Path | None = None
@@ -308,8 +310,25 @@ def _clamp_tab_keys(
         )
 
 
-def load_ui_state_from_data(
-    data: object,
+def read_ui_state(base_dir: Path) -> object:
+    """What the TUI saved last, else the starting ``state`` of the config."""
+    path = base_dir / HOMEBASE_DIR_NAME / UI_STATE_FILE_NAME
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return load_global_config_dict(base_dir).get("state", {})
+
+
+def write_ui_state(base_dir: Path, state: dict[str, object]) -> None:
+    path = base_dir / HOMEBASE_DIR_NAME / UI_STATE_FILE_NAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def normalize_loaded_ui_state(
+    state: object,
     *,
     state_key_side_main: str,
     state_key_side_selected: str,
@@ -324,7 +343,6 @@ def load_ui_state_from_data(
     side_child_tabs: dict[str, list[tuple[str, str]]],
     sort_mode_ids: set[str],
 ) -> dict[str, object]:
-    state = data.get("state", {}) if isinstance(data, dict) else {}
     if not isinstance(state, dict):
         state = {}
     out = _build_initial_ui_state(
@@ -363,8 +381,7 @@ def load_ui_state_from_data(
     return out
 
 
-def save_ui_state_to_data(
-    data: object,
+def ui_state_to_save(
     state: dict[str, object],
     *,
     state_key_side_main: str,
@@ -377,12 +394,10 @@ def save_ui_state_to_data(
     side_tab_events_default: str,
     side_tab_table_default: str,
 ) -> dict[str, object]:
-    out: dict[str, object] = dict(data) if isinstance(data, dict) else {}
-
     def as_nonneg_int(value: object, default: int = 0) -> int:
         return _as_nonneg_int(value, default)
 
-    out["state"] = {
+    return {
         "view": state.get("view", "active"),
         "sort": state.get("sort", "last"),
         "query": state.get("query", ""),
@@ -406,4 +421,3 @@ def save_ui_state_to_data(
             0,
         ),
     }
-    return out

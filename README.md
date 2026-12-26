@@ -354,6 +354,7 @@ is logged, which shows how often the cache really went cold.
 Homebase runtime state/config files live in `<base>/.homebase/`.
 
 - `config.yaml`: global runtime config (`properties`, `create_templates`, filters, hotkeys, open-mode, etc.)
+- `ui-state.json`: view, sort, query, open tabs and cursor position of the TUI
 - `cache.sqlite3`: primary sqlite cache for rows/opened timestamps/reconcile state, plus each packed archive's metadata so new processes skip unpacking
 - `runtime/daemon.json`: `b daemon` heartbeat; `runtime/daemon.lock` keeps it single-instance
 - `runtime/cache-owner.lock`: held by the process that owns background cache work (pid and role inside)
@@ -771,7 +772,7 @@ new_project:
   tags: []
   after_create: open
 
-# UI state persistence (optional)
+# UI state on the first start (optional); after that see ui-state.json
 state:
   view: active
   sort: last

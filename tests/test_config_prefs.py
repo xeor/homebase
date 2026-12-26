@@ -295,6 +295,26 @@ def test_save_ui_state_roundtrip(tmp_path: Path) -> None:
     assert out["sort"] == "name"
 
 
+def test_saving_ui_state_leaves_the_config_file_alone(tmp_path: Path) -> None:
+    config = tmp_path / ".homebase" / "config.yaml"
+    config.parent.mkdir()
+    text = "# mine\nstate:\n  view: archive\n  sort: name\n"
+    config.write_text(text, encoding="utf-8")
+    assert prefs.load_ui_state(tmp_path)["view"] == "archive"
+
+    prefs.save_ui_state(tmp_path, {"view": "active", "sort": "last"})
+
+    assert config.read_text(encoding="utf-8") == text
+    assert prefs.load_ui_state(tmp_path)["view"] == "active"
+    assert sorted(p.name for p in config.parent.iterdir()) == ["config.yaml", "ui-state.json"]
+
+
+def test_damaged_ui_state_file_falls_back_to_the_defaults(tmp_path: Path) -> None:
+    (tmp_path / ".homebase").mkdir()
+    (tmp_path / ".homebase" / "ui-state.json").write_text("{", encoding="utf-8")
+    assert prefs.load_ui_state(tmp_path)["view"] == "active"
+
+
 def test_load_cache_profile_table_returns_three_scopes(tmp_path: Path) -> None:
     out = prefs.load_cache_profile_table(tmp_path)
     assert {"all", "active", "archive"} <= set(out.keys())

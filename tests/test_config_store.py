@@ -35,9 +35,9 @@ def test_resolve_named_filters_for_display_expands_nested() -> None:
     assert "#two" in out
 
 
-def test_load_ui_state_from_data_normalizes_values() -> None:
-    out = config_store.load_ui_state_from_data(
-        {"state": {"view": "bad", "sort": "bad", "cursor_row": -2}},
+def test_normalize_loaded_ui_state_values() -> None:
+    out = config_store.normalize_loaded_ui_state(
+        {"view": "bad", "sort": "bad", "cursor_row": -2},
         state_key_side_main="side_main",
         state_key_side_selected="side_selected",
         state_key_side_info="side_info",
@@ -168,9 +168,8 @@ def test_resolve_named_filters_for_display_caps_recursion() -> None:
     assert "@a" in out or "@b" in out
 
 
-def test_save_ui_state_to_data_normalises_negatives() -> None:
-    out = config_store.save_ui_state_to_data(
-        {},
+def test_ui_state_to_save_normalises_negatives() -> None:
+    out = config_store.ui_state_to_save(
         {"cursor_row": -5, "scroll_y": "nope", "view": "active"},
         state_key_side_main="side_main",
         state_key_side_selected="side_selected",
@@ -181,18 +180,13 @@ def test_save_ui_state_to_data_normalises_negatives() -> None:
         side_tab_events_default="events",
         side_tab_table_default="table",
     )
-    assert out["state"]["cursor_row"] == 0
-    assert out["state"]["scroll_y"] == 0
+    assert out["cursor_row"] == 0
+    assert out["scroll_y"] == 0
 
 
 def test_load_ui_state_propagates_selected_path_into_view_specific(tmp_path: Path) -> None:
-    out = config_store.load_ui_state_from_data(
-        {
-            "state": {
-                "view": "archive",
-                "selected_path": "/base/some",
-            }
-        },
+    out = config_store.normalize_loaded_ui_state(
+        {"view": "archive", "selected_path": "/base/some"},
         state_key_side_main="side_main",
         state_key_side_selected="side_selected",
         state_key_side_info="side_info",
