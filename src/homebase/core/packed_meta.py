@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import zlib
 from pathlib import Path
 
 import yaml
@@ -21,6 +22,8 @@ _PACKED_META_MEMBER_CACHE_ORDER: list[tuple[str, int, int]] = []
 _PACKED_BASE_DATA_CACHE: dict[tuple[str, int, int], dict[str, object]] = {}
 _PACKED_BASE_DATA_CACHE_ORDER: list[tuple[str, int, int]] = []
 _PACKED_CACHE_LIMIT = 1024
+# A cut-off or damaged archive raises more than TarError.
+_ARCHIVE_READ_ERRORS = (OSError, EOFError, zlib.error, tarfile.TarError)
 
 # Persistent memo (stored by the cache layer, seeded per process): finding
 # the metadata member means reading most of the archive, which for a few
@@ -118,11 +121,13 @@ def _packed_member_for_meta(path: Path, *, base_marker_file: str) -> str | None:
                 if name == base_marker_file:
                     found = name
                     break
-                if name.endswith(f"/{base_marker_file}") and fallback is None:
+                if name.endswith(f"/{base_marker_file}") and (
+                    fallback is None or name.count("/") < fallback.count("/")
+                ):
                     fallback = name
             if found is None:
                 found = fallback
-    except (OSError, tarfile.TarError):
+    except _ARCHIVE_READ_ERRORS:
         found = None
 
     if key is not None:
@@ -172,7 +177,7 @@ def packed_read_base_data(path: Path, *, base_marker_file: str) -> dict[str, obj
                 _packed_cache_put_data(key, out)
                 _packed_memo_record(key, member, raw)
             return dict(out)
-    except (OSError, tarfile.TarError, UnicodeDecodeError, yaml.YAMLError):
+    except (*_ARCHIVE_READ_ERRORS, UnicodeDecodeError, yaml.YAMLError):
         if key is not None:
             _packed_cache_put_data(key, {})
         return {}

@@ -88,3 +88,18 @@ def test_write_invalidates_seed(tmp_path: Path) -> None:
     packed_meta.packed_write_base_data(archive, {"tags": ["b"]}, base_marker_file=".base.yaml")
     assert packed_meta._PACKED_SEED == {}
     assert packed_meta.packed_read_base_data(archive, base_marker_file=".base.yaml") == {"tags": ["b"]}
+
+
+def test_metadata_of_the_project_wins_over_a_nested_one(tmp_path: Path) -> None:
+    archive = _tgz(
+        tmp_path / "n.tgz",
+        {"n/a/.base.yaml": "tags: [nested]\n", "n/.base.yaml": "tags: [own]\n"},
+    )
+    data = packed_meta.packed_read_base_data(archive, base_marker_file=".base.yaml")
+    assert data == {"tags": ["own"]}
+
+
+def test_a_cut_off_archive_reads_as_empty(tmp_path: Path) -> None:
+    archive = _tgz(tmp_path / "c.tgz", {"c/readme": "x" * 5000, "c/.base.yaml": "tags: [a]\n"})
+    archive.write_bytes(archive.read_bytes()[:40])
+    assert packed_meta.packed_read_base_data(archive, base_marker_file=".base.yaml") == {}
