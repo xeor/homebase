@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import os
 import shlex
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 import yaml
@@ -33,6 +36,21 @@ from . import utils as metadata_utils
 _RUNTIME_PROPERTY_DEFS_BASE: Path | None = None
 _RUNTIME_PROPERTY_DEFS_MTIME_NS: int = -1
 _RUNTIME_PROPERTY_DEFS_CACHE: list[PropertyDef] = []
+_PINNED_PROPERTY_DEFS: ContextVar[tuple[list[PropertyDef], int] | None] = ContextVar(
+    "pinned_property_defs", default=None
+)
+
+
+@contextmanager
+def property_defs_pinned() -> Iterator[None]:
+    """Read the property definitions once for all work in the block, instead of
+    checking the config file each time. Applies to the current thread only."""
+    defs, signature = _property_defs_with_signature()
+    token = _PINNED_PROPERTY_DEFS.set((defs, signature))
+    try:
+        yield
+    finally:
+        _PINNED_PROPERTY_DEFS.reset(token)
 
 
 def _is_packed_archive_path(path: Path) -> bool:
@@ -243,8 +261,7 @@ def all_property_defs() -> list[PropertyDef]:
 
 
 def property_defs_signature() -> int:
-    _runtime_property_defs()
-    return _RUNTIME_PROPERTY_DEFS_MTIME_NS
+    return _property_defs_with_signature()[1]
 
 
 def normalize_property_keys(keys: list[str]) -> list[str]:
@@ -256,10 +273,17 @@ def normalize_property_keys(keys: list[str]) -> list[str]:
 
 
 def _runtime_property_defs() -> list[PropertyDef]:
+    return list(_property_defs_with_signature()[0])
+
+
+def _property_defs_with_signature() -> tuple[list[PropertyDef], int]:
     global _RUNTIME_PROPERTY_DEFS_BASE, _RUNTIME_PROPERTY_DEFS_MTIME_NS, _RUNTIME_PROPERTY_DEFS_CACHE
+    pinned = _PINNED_PROPERTY_DEFS.get()
+    if pinned is not None:
+        return pinned
     base = os.environ.get(ENV_BASE_DIR, "").strip()
     if not base:
-        return list(PROPERTY_DEFS)
+        return PROPERTY_DEFS, _RUNTIME_PROPERTY_DEFS_MTIME_NS
     base_path = Path(base)
     base_res = resolved_base(base_path)
     conf = base_path / HOMEBASE_DIR_NAME / GLOBAL_CONFIG_FILE_NAME
@@ -268,12 +292,12 @@ def _runtime_property_defs() -> list[PropertyDef]:
     except OSError:
         mtime_ns = -1
     if _RUNTIME_PROPERTY_DEFS_BASE == base_res and _RUNTIME_PROPERTY_DEFS_MTIME_NS == mtime_ns:
-        return list(_RUNTIME_PROPERTY_DEFS_CACHE)
+        return _RUNTIME_PROPERTY_DEFS_CACHE, mtime_ns
     loaded = load_property_defs(base_path)
     _RUNTIME_PROPERTY_DEFS_BASE = base_res
     _RUNTIME_PROPERTY_DEFS_MTIME_NS = mtime_ns
     _RUNTIME_PROPERTY_DEFS_CACHE = list(loaded)
-    return list(loaded)
+    return _RUNTIME_PROPERTY_DEFS_CACHE, mtime_ns
 
 
 def _property_template_context(path: Path, *, archived: bool) -> dict[str, str]:

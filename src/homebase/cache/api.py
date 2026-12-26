@@ -39,12 +39,25 @@ def cache_load_rows(
         cache_schema_version=CACHE_SCHEMA_VERSION,
     )
 
+    resolved_parents: dict[Path, Path] = {}
+
+    def _resolve(path: Path) -> Path:
+        # Rows share a few parent folders: follow the links of each only once.
+        if path.is_symlink():
+            return path.resolve()
+        parent = resolved_parents.get(path.parent)
+        if parent is None:
+            parent = resolved_parents[path.parent] = path.parent.resolve()
+        return parent / path.name
+
     def _opened_ts_for_path(path: Path) -> int:
+        if not opened_map:
+            return 0
         ts = int(opened_map.get(path, 0))
         if ts > 0:
             return ts
         try:
-            return max(0, int(opened_map.get(path.resolve(), 0)))
+            return max(0, int(opened_map.get(_resolve(path), 0)))
         except (OSError, RuntimeError, ValueError):
             return 0
 

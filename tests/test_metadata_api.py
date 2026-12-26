@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -119,3 +120,18 @@ def test_changing_a_loaded_value_does_not_change_the_next_read(tmp_path: Path) -
 
     assert metadata_api.load_base_meta(tmp_path)[0] == ["a"]
     assert metadata_api.load_base_worktree(tmp_path) == {"of": "foo", "branch": "x"}
+
+
+def test_pinned_property_defs_check_the_config_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / ".homebase" / "config.yaml"
+    config.parent.mkdir()
+    config.write_text("{}\n", encoding="utf-8")
+    monkeypatch.setenv("BASE_DIR", str(tmp_path))
+
+    with metadata_api.property_defs_pinned():
+        before = metadata_api.property_defs_signature()
+        os.utime(config, ns=(1, 1))
+        assert metadata_api.property_defs_signature() == before
+    assert metadata_api.property_defs_signature() == 1 != before

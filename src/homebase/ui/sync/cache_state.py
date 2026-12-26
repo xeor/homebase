@@ -10,7 +10,7 @@ from typing import Any
 from ...cache.api import cache_delete_paths, cache_load_rows, cache_upsert_rows
 from ...core.models import ProjectRow
 from ...core.utils import CACHE_REFRESH_ERRORS
-from ...metadata.api import normalize_property_keys
+from ...metadata.api import normalize_property_keys, property_defs_pinned
 from ...workspace.projects import build_row_haystack_lower
 
 
@@ -48,13 +48,14 @@ def touch_rows_cache(
 LoadedRows = tuple[list[ProjectRow], list[ProjectRow], int]
 
 
-def _load_rows(base_dir: Path, cache_max_age_s: int) -> LoadedRows:
-    return cache_load_rows(
-        base_dir,
-        cache_max_age_s,
-        normalize_property_keys=normalize_property_keys,
-        build_row_haystack_lower=build_row_haystack_lower,
-    )
+def load_rows(base_dir: Path, cache_max_age_s: int) -> LoadedRows:
+    with property_defs_pinned():
+        return cache_load_rows(
+            base_dir,
+            cache_max_age_s,
+            normalize_property_keys=normalize_property_keys,
+            build_row_haystack_lower=build_row_haystack_lower,
+        )
 
 
 def _apply_rows(app: Any, loaded: LoadedRows) -> bool:
@@ -76,7 +77,7 @@ def _apply_rows(app: Any, loaded: LoadedRows) -> bool:
 
 
 def reload_rows_from_cache(app: Any, *, base_dir: Path, cache_max_age_s: int) -> bool:
-    return _apply_rows(app, _load_rows(base_dir, cache_max_age_s))
+    return _apply_rows(app, load_rows(base_dir, cache_max_age_s))
 
 
 def start_reload_rows(
@@ -117,7 +118,7 @@ def start_reload_rows(
         loaded: LoadedRows | None = None
         error = ""
         try:
-            loaded = _load_rows(base_dir, cache_max_age_s)
+            loaded = load_rows(base_dir, cache_max_age_s)
             app._warm_row_health(loaded[0] + loaded[1])
         except CACHE_REFRESH_ERRORS as exc:
             loaded = None

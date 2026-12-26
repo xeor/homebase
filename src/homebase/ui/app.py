@@ -33,7 +33,6 @@ from textual.widgets import (
 from ..cache.api import (
     cache_full_scan_ts,
     cache_load_reconcile_usage,
-    cache_load_rows,
     cache_move_opened_ts,
     cache_save_reconcile_usage,
     cache_set_opened_ts,
@@ -146,6 +145,7 @@ from ..metadata.api import (
     load_base_meta,
     normalize_property_keys,
     open_meta_for_review,
+    property_defs_pinned,
     rename_legacy_base_yaml,
     save_base_description,
     save_base_tags,
@@ -167,7 +167,6 @@ from ..tmux.registry import (
 )
 from ..workspace.deworktree import deworktree as deworktree_internal
 from ..workspace.projects import (
-    build_row_haystack_lower,
     classify_name,
     project_row,
     refresh_row_caches,
@@ -440,11 +439,8 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
     def _init_rows_state(self, initial_filter: str, persisted: dict[str, object]) -> None:
         # Read before the rows: an owner rescan landing in between is reloaded.
         self.full_scan_seen_ts = cache_full_scan_ts(self.base_dir)
-        cached_active, cached_archived, cache_refreshed = cache_load_rows(
-            self.base_dir,
-            CACHE_MAX_AGE_S,
-            normalize_property_keys=normalize_property_keys,
-            build_row_haystack_lower=build_row_haystack_lower,
+        cached_active, cached_archived, cache_refreshed = textual_ui_cache_state.load_rows(
+            self.base_dir, CACHE_MAX_AGE_S
         )
         self.active_rows = cached_active
         self.archived_rows = cached_archived
@@ -1474,10 +1470,11 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self.dynamic_indicator_row_cache = {
             k: v for k, v in self.dynamic_indicator_row_cache.items() if v[0] > now
         }
-        for row in self.active_rows:
-            self._apply_dynamic_properties_to_row(row)
-        for row in self.archived_rows:
-            self._apply_dynamic_properties_to_row(row)
+        with property_defs_pinned():
+            for row in self.active_rows:
+                self._apply_dynamic_properties_to_row(row)
+            for row in self.archived_rows:
+                self._apply_dynamic_properties_to_row(row)
         self._invalidate_current_rows_cache()
 
     def _queue_dynamic_property_refresh(self, paths: list[Path]) -> None:
