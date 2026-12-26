@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
+from typing import Any
 
 import pytest
 from textual.widgets import Input
@@ -8,6 +10,14 @@ from textual.widgets import Input
 from homebase.ui import new_project_app
 from homebase.ui.new_project_app import NewProjectApp
 from homebase.ui.screens.new_project import NewProjectScreen
+
+
+async def _until_exit(pilot: Any) -> None:
+    for _ in range(500):
+        if pilot.app.return_value is not None:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("the app did not exit")
 
 
 @pytest.mark.asyncio
@@ -38,7 +48,7 @@ async def test_submit_creates_and_returns_open(tmp_path: Path) -> None:
                 "after_create": "open",
             }
         )
-        await pilot.pause()
+        await _until_exit(pilot)
     action, path, _post = app.return_value or ("", None, [])
     assert action == "open"
     assert path is not None and path.name == "fresh" and path.is_dir()
@@ -56,7 +66,7 @@ async def test_typing_and_enter_creates_without_navigation(tmp_path: Path) -> No
         assert isinstance(screen, NewProjectScreen)
         assert screen.focused is screen.query_one("#new_input", Input)
         await pilot.press(*"a b", "enter")
-        await pilot.pause()
+        await _until_exit(pilot)
     action, path, _post = app.return_value or ("", None, [])
     assert action == "open"
     # space reaches the Input instead of toggling an option.

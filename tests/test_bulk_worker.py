@@ -31,6 +31,7 @@ class App:
         self.selected_path: Path | None = None
         self.view_mode = "active"
         self.action_worker_running = False
+        self.new_project_running = False
         self.pending_restore_queue: list[Path] = []
         self.pending_restore_ok = self.pending_restore_failed = 0
         self.logs: list[str] = []

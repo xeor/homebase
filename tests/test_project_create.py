@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from homebase.core.models import PreOutcome
 from homebase.ui.actions import project_create
@@ -10,6 +14,7 @@ from homebase.ui.actions.project_create import (
     action_new_worktree,
     build_new_worktree_prefill,
 )
+from homebase.workspace.new.report import collect_reports, report
 
 
 class _App:
@@ -20,6 +25,25 @@ class _App:
         self.logs: list[tuple[str, str]] = []
         self.refreshed = 0
         self.notes_config = {}
+        self.new_project_running = False
+        self.is_running = True
+        self.runtime_errors: list[BaseException] = []
+        self.exits: list[object] = []
+        self.upserted: list[object] = []
+        self.multi_selected: set[Path] = set()
+        self.selected_path: Path | None = None
+
+    def call_from_thread(self, fn, *args):
+        return fn(*args)
+
+    def _upsert_row_local(self, row) -> None:
+        self.upserted.append(row)
+
+    def _touch_rows_cache(self, _rows) -> None:
+        return None
+
+    def _refresh_table(self) -> None:
+        return None
 
     def _log(self, msg: str, level: str = "info") -> None:
         self.logs.append((level, msg))
@@ -33,11 +57,24 @@ class _App:
     def _busy_stop(self) -> None:
         self._busy_depth = max(0, self._busy_depth - 1)
 
-    def exit(self, *_args, **_kwargs) -> None:
-        return None
+    def exit(self, result) -> None:
+        self.exits.append(result)
 
-    def _show_runtime_error(self, *_args, **_kwargs) -> None:
-        return None
+    def _show_runtime_error(self, _context, exc) -> None:
+        self.runtime_errors.append(exc)
+
+
+class _InlineThread:
+    def __init__(self, *, target, daemon: bool) -> None:
+        self._target = target
+
+    def start(self) -> None:
+        self._target()
+
+
+@pytest.fixture
+def inline_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(project_create.threading, "Thread", _InlineThread)
 
 
 def test_on_new_project_submit_aborts_on_pre_cancel(tmp_path: Path, monkeypatch) -> None:
@@ -114,6 +151,7 @@ def test_action_new_worktree_pushes_screen_with_prefill(tmp_path: Path) -> None:
 
     app = SimpleNamespace(
         start_new_mode=False,
+        new_project_running=False,
         _on_new_project_submit=lambda _payload: None,
     )
 
@@ -167,7 +205,9 @@ def test_apply_pre_new_project_mutations_auto_source_clears_overrides() -> None:
     assert ns.child_key is None
 
 
-def test_on_new_project_submit_applies_pre_mutation_before_plan(tmp_path: Path, monkeypatch) -> None:
+def test_on_new_project_submit_applies_pre_mutation_before_plan(
+    tmp_path: Path, monkeypatch, inline_thread: None
+) -> None:
     app = _App()
     captured: dict[str, object] = {}
 
@@ -215,3 +255,90 @@ def test_on_new_project_submit_applies_pre_mutation_before_plan(tmp_path: Path, 
     assert captured["template"] == "mut-template"
     assert captured["tag"] == ["mut-tag"]
     assert captured["post"] == ["echo hello"]
+
+
+_PAYLOAD: dict[str, object] = {
+    "input": "x", "source": "empty", "tags": [], "template": "", "after_create": "stay",
+}
+
+
+def test_create_runs_outside_the_ui_thread(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("BASE_DIR", str(tmp_path))
+    app = _App()
+    release = threading.Event()
+    finished = threading.Event()
+    created_in: list[int] = []
+
+    def slow(*_args):
+        created_in.append(threading.get_ident())
+        assert release.wait(5)
+        report("b new: no such repo")
+        return 1, None, None
+
+    def call_from_thread(fn, *args) -> None:
+        fn(*args)
+        finished.set()
+
+    app.call_from_thread = call_from_thread
+    app._set_runtime_status = lambda text, _level: app._log(text, "warn")
+    monkeypatch.setattr(project_create, "plan_and_apply_one", slow)
+    stderr = sys.stderr
+    project_create.on_new_project_submit(app, dict(_PAYLOAD), base_dir=tmp_path)
+    assert app.new_project_running is True
+    assert app._busy_depth == 1
+    assert sys.stderr is stderr
+    project_create.action_new_project(app, base_dir=tmp_path, new_project_screen=None)
+    assert app.logs[-1] == ("warn", "another project is still being created")
+    release.set()
+    assert finished.wait(5)
+    assert created_in != [threading.get_ident()]
+    assert (app.new_project_running, app._busy_depth) == (False, 0)
+    assert app.last_new_error == "b new: no such repo"
+
+
+def test_create_shows_the_new_row(tmp_path: Path, monkeypatch, inline_thread: None) -> None:
+    monkeypatch.setenv("BASE_DIR", str(tmp_path))
+    app = _App()
+    project_create.on_new_project_submit(app, dict(_PAYLOAD), base_dir=tmp_path)
+    assert [row.path for row in app.upserted] == [tmp_path / "x"]
+    assert app.selected_path == tmp_path / "x"
+    assert app.exits == []
+
+
+def test_create_reports_an_error_and_can_run_again(
+    tmp_path: Path, monkeypatch, inline_thread: None
+) -> None:
+    def broken(*_args):
+        raise OSError("disk full")
+
+    app = _App()
+    monkeypatch.setattr(project_create, "plan_and_apply_one", broken)
+    project_create.on_new_project_submit(app, dict(_PAYLOAD), base_dir=tmp_path)
+    assert [str(exc) for exc in app.runtime_errors] == ["disk full"]
+    assert app.new_project_running is False
+
+
+def test_reports_go_to_stderr_unless_collected(capsys) -> None:
+    report("one")
+    with collect_reports() as messages:
+        report("two")
+        other = threading.Thread(target=report, args=("three",))
+        other.start()
+        other.join()
+    report("four")
+    assert messages == ["two"]
+    assert capsys.readouterr().err == "one\nthree\nfour\n"
+
+
+def test_an_unexpected_crash_is_shown_and_unlocks_creation(
+    tmp_path: Path, monkeypatch, inline_thread: None
+) -> None:
+    def crash(*_args):
+        raise KeyError("bug")
+
+    app = _App()
+    monkeypatch.setattr(project_create, "plan_and_apply_one", crash)
+    with pytest.raises(KeyError):
+        project_create.on_new_project_submit(app, dict(_PAYLOAD), base_dir=tmp_path)
+    assert [type(exc) for exc in app.runtime_errors] == [KeyError]
+    assert app.new_project_running is False

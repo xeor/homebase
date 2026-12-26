@@ -21,6 +21,7 @@ from ..detect import classify_input
 from ..name import resolve_final_name
 from ..prompt import PromptError, confirm
 from ..registry import register_source
+from ..report import report
 
 
 def _debug_enabled() -> bool:
@@ -33,7 +34,7 @@ def _debug_enabled() -> bool:
 def _debug_log(message: str) -> None:
     if not _debug_enabled():
         return
-    print(f"[debug] local: {message}", file=sys.stderr)
+    report(f"[debug] local: {message}")
 
 
 def _decide_repo_wrap(src: Path, options: NewOptions) -> bool:

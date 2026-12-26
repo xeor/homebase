@@ -241,7 +241,9 @@ def set_runtime_status(app: Any, text: str, *, level: str = "info", ttl_s: float
 
 
 def critical_job_active(app: Any) -> bool:
-    return bool(app.action_worker_running or app.pending_restore_queue)
+    return bool(
+        app.action_worker_running or app.pending_restore_queue or app.new_project_running
+    )
 
 
 def critical_job_label(app: Any) -> str:
@@ -250,6 +252,8 @@ def critical_job_label(app: Any) -> str:
         return action if action in {"archive", "delete"} else f"archive {action}"
     if app.pending_restore_queue:
         return "restore batch"
+    if app.new_project_running:
+        return "creating project"
     return ""
 
 

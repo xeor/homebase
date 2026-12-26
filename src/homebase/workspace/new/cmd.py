@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import sys
 import time
 from argparse import Namespace
 from dataclasses import replace
@@ -19,6 +18,7 @@ from .detect import classify_input
 from .options import resolve_options
 from .prompt import PromptError, ask_name, ask_source, confirm
 from .registry import builtin_keys, construct_source, get_source_class
+from .report import report
 
 _BUILTIN_KEYS = {"empty", "local", "git", "download", "downloaded", "worktree"}
 _SHAPE_TO_SOURCE = {
@@ -37,7 +37,7 @@ def _debug_enabled() -> bool:
 def _debug_log(message: str) -> None:
     if not _debug_enabled():
         return
-    print(f"[debug] new: {message}", file=sys.stderr)
+    report(f"[debug] new: {message}")
 
 
 def _local_move_contains_cwd(plan: NewPlan, ctx: NewContext) -> bool:
@@ -235,7 +235,7 @@ def _maybe_ask_source(
         available = sorted(set(_BUILTIN_KEYS) | set(sources_cfg.keys()))
         return ask_source(available, default=source_key or None), 0
     except PromptError as exc:
-        print(f"b new: {exc}", file=sys.stderr)
+        report(f"b new: {exc}")
         return source_key, 2
 
 
@@ -251,9 +251,8 @@ def _resolve_source_key(
     if err:
         return "", err
     if not source_key:
-        print(
+        report(
             f"b new: cannot determine source for input: {raw_input!r}",
-            file=sys.stderr,
         )
         return "", 2
     return source_key, 0
@@ -302,9 +301,8 @@ def _normalize_inputs_for_source(
 ) -> tuple[str | None, str | None, int]:
     if not source.accepts_input:
         if raw_input is not None and explicit_name is not None:
-            print(
+            report(
                 f"b new: source '{base_key}' takes no <input> positional",
-                file=sys.stderr,
             )
             return raw_input, explicit_name, 2
         explicit_name = explicit_name if explicit_name is not None else raw_input
@@ -326,9 +324,8 @@ def _maybe_ask_name(
     if not options.ask_name:
         return explicit_name, 0
     if explicit_name is not None:
-        print(
+        report(
             "b new: --ask-name conflicts with <name> positional",
-            file=sys.stderr,
         )
         return explicit_name, 2
     suggested = source.infer_name(raw_input, ctx)
@@ -339,7 +336,7 @@ def _maybe_ask_name(
     try:
         return ask_name(default=suggested), 0
     except PromptError as exc:
-        print(f"b new: {exc}", file=sys.stderr)
+        report(f"b new: {exc}")
         return explicit_name, 2
 
 
@@ -353,7 +350,7 @@ def _maybe_confirm(
     try:
         ok = confirm()
     except PromptError as exc:
-        print(f"b new: {exc}", file=sys.stderr)
+        report(f"b new: {exc}")
         return False, 2
     if not ok:
         print("aborted")
@@ -385,13 +382,13 @@ def plan_and_apply_one(
     base_key = _resolve_base_key(source_key, sources_cfg)
     _debug_log(f"resolved source source_key={source_key!r} base_key={base_key!r}")
     if base_key is None:
-        print(f"b new: invalid source: {source_key}", file=sys.stderr)
+        report(f"b new: invalid source: {source_key}")
         return 2, None, None
 
     try:
         get_source_class(base_key)
     except KeyError as exc:
-        print(f"b new: {exc}", file=sys.stderr)
+        report(f"b new: {exc}")
         return 2, None, None
 
     source, options = _build_source_and_options(
@@ -403,7 +400,7 @@ def plan_and_apply_one(
     try:
         source.prepare(ns, ctx)
     except ValueError as exc:
-        print(f"b new: {exc}", file=sys.stderr)
+        report(f"b new: {exc}")
         return 2, None, None
 
     raw_input, explicit_name, err = _normalize_inputs_for_source(
@@ -420,7 +417,7 @@ def plan_and_apply_one(
 
     name = explicit_name or source.infer_name(raw_input, ctx) or ""
     if not name and not (options.ts_name or options.alpha_name):
-        print("b new: cannot determine project name", file=sys.stderr)
+        report("b new: cannot determine project name")
         return 2, None, None
 
     try:
@@ -428,7 +425,7 @@ def plan_and_apply_one(
         plan = source.plan(raw_input, name, options, ctx)
         _debug_log(f"plan done target={plan.target}")
     except ValueError as exc:
-        print(f"b new: {exc}", file=sys.stderr)
+        report(f"b new: {exc}")
         return 1, None, None
 
     if options.archive:
@@ -448,7 +445,7 @@ def plan_and_apply_one(
         elapsed = max(0.0, time.time() - started)
         _debug_log(f"apply done target={result.target} elapsed={elapsed:.3f}s")
     except ValueError as exc:
-        print(f"b new: {exc}", file=sys.stderr)
+        report(f"b new: {exc}")
         return 1, None, plan
 
     return 0, result, plan
@@ -470,7 +467,7 @@ def _process_item(
             explicit_name,
         )
         if not proceed:
-            print(f"b new: cancelled by hook: {reason}", file=sys.stderr)
+            report(f"b new: cancelled by hook: {reason}")
             return 1
     rc, result, plan = plan_and_apply_one(
         ns,
@@ -494,9 +491,8 @@ def _process_item(
                     _debug_log("moved cwd detected; writing wrapper cd handoff")
                     _ = open_shell_in_dir(suggested_cd)
                 else:
-                    print(
+                    report(
                         f"warning: moved current working directory; run `cd {suggested_cd}` (or use `b shell-init`)",
-                        file=sys.stderr,
                     )
         else:
             print(f"created: {result.target}")
@@ -522,14 +518,14 @@ def cmd_new(
 
     if not raw_inputs and not getattr(ns, "mode", None) and not getattr(ns, "child_key", None):
         if run_textual_ui is None:
-            print("b new requires an interactive UI", file=sys.stderr)
+            report("b new requires an interactive UI")
             return 1
         return legacy_cmd_new(base_dir, run_textual_ui=run_textual_ui)
 
     try:
         sources_cfg = load_new_sources(base_dir)
     except NewConfigError as exc:
-        print(f"b new: {exc}", file=sys.stderr)
+        report(f"b new: {exc}")
         return 2
 
     ctx = NewContext(base_dir=base_dir, cwd=cwd)
@@ -559,14 +555,13 @@ def cmd_new(
             )
             if rc != 0:
                 worst = rc if worst == 0 or rc > worst else worst
-                print(f"item failed: {raw}", file=sys.stderr)
+                report(f"item failed: {raw}")
         return worst
 
     # Single-item mode
     if len(raw_inputs) > 2:
-        print(
+        report(
             "b new: too many positionals (use --multi)",
-            file=sys.stderr,
         )
         return 2
     raw_input = raw_inputs[0] if raw_inputs else None

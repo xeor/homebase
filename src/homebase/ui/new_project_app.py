@@ -30,6 +30,7 @@ class NewProjectApp(App[tuple[str, Path | None, list[str]]]):
         self.view_mode = MODE_ACTIVE
         self.hook_running: dict[str, float] = {}
         self.hook_recent: dict[tuple[str, str], list[HookRunRecord]] = {}
+        self.new_project_running = False
         self._busy_depth = 0
         self.messages: list[tuple[str, str]] = []
         self.runtime_errors: list[str] = []

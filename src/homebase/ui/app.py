@@ -663,6 +663,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         if not hasattr(self, "hotbar_selected_index"):
             self.hotbar_selected_index = 0
         self._resize_refresh_token = 0
+        self.new_project_running = False
 
     def _init_busy_state(self) -> None:
         self._busy_depth = 0

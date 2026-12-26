@@ -27,6 +27,7 @@ def _make_app(**overrides: object) -> SimpleNamespace:
         action_worker_running=False,
         action_worker_action="",
         pending_restore_queue=[],
+        new_project_running=False,
         worker_debug_events=[],
         side_main_tab="info",
         side_info_tab="cache",
@@ -325,6 +326,10 @@ def test_critical_job_flags() -> None:
     app = _make_app(action_worker_running=False, pending_restore_queue=["item"])
     assert runtime_feedback.critical_job_active(app) is True
     assert runtime_feedback.critical_job_label(app) == "restore batch"
+
+    app = _make_app(action_worker_running=False, new_project_running=True)
+    assert runtime_feedback.critical_job_active(app) is True
+    assert runtime_feedback.critical_job_label(app) == "creating project"
 
 
 def test_worker_debug_records_event_and_refreshes_side() -> None:

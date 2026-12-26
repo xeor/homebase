@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-import contextlib
-import io
 import sqlite3
 import subprocess
+import sys
+import threading
 from argparse import Namespace
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict, dataclass, is_dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
+from ...core.models import ProjectRow
 from ...hooks import runtime as hooks_runtime
 from ...hooks.snapshot import snapshot_target
 from ...metadata.api import load_base_data
@@ -16,10 +17,21 @@ from ...workspace.new.base import NewContext, NewPlan, NewResult
 from ...workspace.new.cmd import format_summary, plan_and_apply_one
 from ...workspace.new.config_loader import NewConfigError, load_new_sources
 from ...workspace.new.registry import builtin_keys
+from ...workspace.new.report import collect_reports
 from ...workspace.projects import cache_upsert_project_fast, project_row
+
+_ROW_ERRORS = (OSError, ValueError, TypeError, subprocess.SubprocessError, sqlite3.Error)
+
+
+def _refused_while_creating(app: Any) -> bool:
+    if app.new_project_running:
+        app._set_runtime_status("another project is still being created", "warn")
+    return bool(app.new_project_running)
 
 
 def action_new_project(app: Any, *, base_dir: Path, new_project_screen: Any) -> None:
+    if _refused_while_creating(app):
+        return
     app.push_screen(
         new_project_screen(base_dir, allow_stay_in_b=not app.start_new_mode),
         app._on_new_project_submit,
@@ -37,6 +49,8 @@ def action_new_worktree(
     new_project_screen: Any,
     parent_name: str,
 ) -> None:
+    if _refused_while_creating(app):
+        return
     prefill = build_new_worktree_prefill(parent_name)
     app.push_screen(
         new_project_screen(
@@ -148,75 +162,74 @@ def _pre_hook_change(
     }
 
 
-def _run_plan_and_apply(
-    app: Any,
+@dataclass
+class _Outcome:
+    result: NewResult | None = None
+    plan: NewPlan | None = None
+    row: ProjectRow | None = None
+    messages: str = ""
+    error: Exception | None = None
+
+
+def _create(
     ns: Namespace,
     raw_input: str | None,
     explicit_name: str | None,
-    sources_cfg,
+    sources_cfg: dict[str, dict],
     ctx: NewContext,
-) -> tuple[int, NewResult | None, NewPlan | None, str]:
-    """Returns (rc, result, plan_obj, captured_err_text)."""
-    captured_err = io.StringIO()
-    app._busy_start("creating project")
-    plan_obj = None
-    rc = 1
-    result = None
-    try:
-        with contextlib.redirect_stderr(captured_err):
-            rc, result, plan_obj = plan_and_apply_one(
-                ns, raw_input, explicit_name, sources_cfg, ctx,
+) -> _Outcome:
+    out = _Outcome()
+    with collect_reports() as messages:
+        try:
+            rc, result, out.plan = plan_and_apply_one(
+                ns, raw_input, explicit_name, sources_cfg, ctx
             )
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        app._show_runtime_error("new project", exc)
-        rc, result = 1, None
-    finally:
-        if app._busy_depth > 0:
-            app._busy_stop()
-    return rc, result, plan_obj, captured_err.getvalue().strip()
+            if rc == 0:
+                out.result = result
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            out.error = exc
+    out.messages = "\n".join(messages).strip()
+    if out.result is not None:
+        try:
+            out.row = project_row(out.result.target, archived=False)
+        except _ROW_ERRORS:
+            out.row = None
+    return out
 
 
-def _handle_create_open(
-    app: Any,
-    *,
-    base_dir: Path,
-    created: Path,
-    payload: dict[str, object],
-    after_create: str,
-    ns: Namespace,
-    raw_input: str | None,
-    explicit_name: str | None,
-    plan_obj: object | None,
+def _start_create(
+    app: Any, create: Callable[[], _Outcome], finish: Callable[[_Outcome], None]
 ) -> None:
-    cache_upsert_project_fast(base_dir, created)
-    _dispatch_new_project_hook(
-        app,
-        base_dir=base_dir,
-        created=created,
-        payload=payload,
-        after_create=after_create,
-        ns=ns,
-        raw_input=raw_input,
-        explicit_name=explicit_name,
-        plan_obj=plan_obj,
-    )
-    app._log(f"new project created: {created.name}", "info")
-    app.exit(("open", created, []))
+    """Run ``create`` (a clone or copy can take minutes) in a thread and
+    ``finish`` in the UI thread."""
+    app.new_project_running = True
+    app._busy_start("creating project")
+
+    def done(outcome: _Outcome | None, crash: BaseException | None) -> None:
+        app.new_project_running = False
+        app._busy_stop()
+        if outcome is not None:
+            finish(outcome)
+        elif crash is not None:
+            app._show_runtime_error("new project", crash)
+
+    def worker() -> None:
+        outcome: _Outcome | None = None
+        try:
+            outcome = create()
+        finally:
+            if app.is_running:
+                app.call_from_thread(done, outcome, sys.exception())
+
+    threading.Thread(target=worker, daemon=True).start()
 
 
-def _refresh_after_create(app: Any, created: Path) -> None:
-    try:
-        new_row = project_row(created, archived=False)
-        app._upsert_row_local(new_row)
-        app._touch_rows_cache([new_row])
-    except (
-        OSError,
-        ValueError,
-        TypeError,
-        subprocess.SubprocessError,
-        sqlite3.Error,
-    ):
+def _refresh_after_create(app: Any, created: Path, row: ProjectRow | None) -> None:
+    if row is None:
         app._refresh_data()
+    else:
+        app._upsert_row_local(row)
+        app._touch_rows_cache([row])
     app.selected_path = created
     app.multi_selected.clear()
     app._refresh_table()
@@ -270,56 +283,74 @@ def on_new_project_submit(
         pre_outcome.change.get("after_create", after_create) or after_create
     )
 
-    # ``plan_and_apply_one`` writes the actual failure reason to
-    # stderr via ``print(..., file=sys.stderr)``. Inside the TUI that
-    # goes to the void — we capture it so we can surface it to the
-    # user after the modal closes (see the ``last_new_*`` attributes
-    # below + ``run_textual_ui`` in ui/app.py which prints them).
-    rc, result, plan_obj, err_text = _run_plan_and_apply(
-        app, ns, raw_input, explicit_name, sources_cfg, ctx
+    _start_create(
+        app,
+        lambda: _create(ns, raw_input, explicit_name, sources_cfg, ctx),
+        lambda outcome: _finish_create(
+            app,
+            outcome,
+            base_dir=base_dir,
+            payload=payload,
+            after_create=after_create,
+            ns=ns,
+            raw_input=raw_input,
+            explicit_name=explicit_name,
+        ),
     )
 
-    if rc != 0 or result is None:
-        app.last_new_error = err_text or "new project: unknown failure"
-        app._log(f"new project failed: {err_text or 'see terminal'}", "error")
-        if app.start_new_mode:
-            app.exit(("quit", None, []))
-        app._refresh_side()
+
+def _report_failed_create(app: Any, outcome: _Outcome) -> None:
+    if outcome.error is not None:
+        app._show_runtime_error("new project", outcome.error)
+    text = outcome.messages
+    app.last_new_error = text or "new project: unknown failure"
+    app._log(f"new project failed: {text or 'see terminal'}", "error")
+    if app.start_new_mode:
+        app.exit(("quit", None, []))
+    app._refresh_side()
+
+
+def _finish_create(
+    app: Any,
+    outcome: _Outcome,
+    *,
+    base_dir: Path,
+    payload: dict[str, object],
+    after_create: str,
+    ns: Namespace,
+    raw_input: str | None,
+    explicit_name: str | None,
+) -> None:
+    if outcome.result is None:
+        _report_failed_create(app, outcome)
         return
 
-    created = result.target
+    created = outcome.result.target
     app.last_new_summary = (
-        format_summary(plan_obj) if plan_obj is not None else f"created: {created}"
+        format_summary(outcome.plan) if outcome.plan is not None else f"created: {created}"
     )
-
-    if after_create == "open" or app.start_new_mode:
-        _handle_create_open(
+    opens = after_create == "open" or app.start_new_mode
+    if opens:
+        cache_upsert_project_fast(base_dir, created)
+    else:
+        _refresh_after_create(app, created, outcome.row)
+    if outcome.row is not None:
+        _dispatch_new_project_hook(
             app,
-            base_dir=base_dir,
             created=created,
             payload=payload,
             after_create=after_create,
             ns=ns,
             raw_input=raw_input,
             explicit_name=explicit_name,
-            plan_obj=plan_obj,
+            plan_obj=outcome.plan,
+            row=outcome.row,
         )
-        return
-
-    _refresh_after_create(app, created)
-    _dispatch_new_project_hook(
-        app,
-        base_dir=base_dir,
-        created=created,
-        payload=payload,
-        after_create=after_create,
-        ns=ns,
-        raw_input=raw_input,
-        explicit_name=explicit_name,
-        plan_obj=plan_obj,
-    )
     app._log(f"new project created: {created.name}", "info")
-    app._refresh_side()
+    if opens:
+        app.exit(("open", created, []))
+    else:
+        app._refresh_side()
 
 
 def _iter_payload_list(value: object) -> tuple[object, ...]:
@@ -380,7 +411,6 @@ def _apply_pre_new_project_mutations(
 def _dispatch_new_project_hook(
     app: Any,
     *,
-    base_dir: Path,
     created: Path,
     payload: dict[str, object],
     after_create: str,
@@ -388,11 +418,11 @@ def _dispatch_new_project_hook(
     raw_input: str | None,
     explicit_name: str | None,
     plan_obj: object,
+    row: ProjectRow,
 ) -> None:
     try:
-        row = project_row(created, archived=False)
         target = snapshot_target(row, load_base_data(created))
-    except (OSError, ValueError, TypeError, subprocess.SubprocessError, sqlite3.Error):
+    except _ROW_ERRORS:
         return
     hooks_runtime.dispatch_post(
         app,
