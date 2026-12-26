@@ -1,50 +1,12 @@
 from __future__ import annotations
 
+import importlib
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from ..cache.api import cache_load_rows
-from ..commands import interactive_flow
-from ..commands import raycast as raycast_cmd
-from ..commands.archive import (
-    archive_pack_internal,
-    archive_restore_internal,
-    archive_unpack_internal,
-    cmd_archive_ls,
-    cmd_archive_mv,
-    cmd_archive_restore_entry,
-    cmd_archive_undo,
-    cmd_fix,
-    cmd_rm,
-)
-from ..commands.deworktree import cmd_deworktree
-from ..commands.example import cmd_example_generate
-from ..commands.fix_worktrees import cmd_fix_worktrees
-from ..commands.health import cmd_health
-from ..commands.help import (
-    cmd_help as cmd_help_dispatch,
-)
-from ..commands.help import (
-    cmd_help_actions as cmd_help_actions_render,
-)
-from ..commands.help import (
-    cmd_help_hotkeys as cmd_help_hotkeys_render,
-)
-from ..commands.hooks_cmd import cmd_hooks_refresh
-from ..commands.setup import (
-    cmd_cache_warm,
-    cmd_cd,
-    cmd_json,
-    cmd_ls,
-    cmd_open,
-    cmd_recent,
-    cmd_setup,
-    cmd_tags_ls,
-    cmd_tags_sync,
-    cmd_utils,
-)
 from ..core import debug_timers, runtime_init, startup_trace
 from ..core import utils as core_utils
 from ..core.constants import (
@@ -58,7 +20,6 @@ from ..core.constants import (
     discover_tab_actions,
 )
 from ..core.logging import configure_logging, logger
-from ..workspace.projects import run_post_commands
 from ..workspace.startup_validation import run_startup_validations
 from .completion import completion_candidates, completion_script
 from .dispatch import dispatch_command
@@ -67,6 +28,61 @@ from .shell_init import shell_init_help_text, shell_init_script
 
 if TYPE_CHECKING:
     from ..ui.context import UIContext
+
+
+def _on_use(module: str, name: str) -> Callable[..., Any]:
+    """The function ``name`` of ``homebase.<module>``, imported when it is
+    called: a command loads only the modules it needs itself."""
+
+    def call(*args: Any, **kwargs: Any) -> Any:
+        return getattr(importlib.import_module(f"homebase.{module}"), name)(*args, **kwargs)
+
+    call.__name__ = name
+    call.__module__ = f"homebase.{module}"
+    return call
+
+
+archive_pack_internal = _on_use("commands.archive", "archive_pack_internal")
+archive_restore_internal = _on_use("commands.archive", "archive_restore_internal")
+archive_unpack_internal = _on_use("commands.archive", "archive_unpack_internal")
+cache_load_rows = _on_use("cache.api", "cache_load_rows")
+cmd_archive_ls = _on_use("commands.archive", "cmd_archive_ls")
+cmd_archive_mv = _on_use("commands.archive", "cmd_archive_mv")
+cmd_archive_restore_entry = _on_use("commands.archive", "cmd_archive_restore_entry")
+cmd_archive_undo = _on_use("commands.archive", "cmd_archive_undo")
+cmd_benchmark = _on_use("workspace.benchmark", "cmd_benchmark")
+cmd_cache_warm = _on_use("commands.setup", "cmd_cache_warm")
+cmd_cd = _on_use("commands.setup", "cmd_cd")
+cmd_deworktree = _on_use("commands.deworktree", "cmd_deworktree")
+cmd_example_generate = _on_use("commands.example", "cmd_example_generate")
+cmd_fix = _on_use("commands.archive", "cmd_fix")
+cmd_fix_worktrees = _on_use("commands.fix_worktrees", "cmd_fix_worktrees")
+cmd_health = _on_use("commands.health", "cmd_health")
+cmd_help_actions_render = _on_use("commands.help", "cmd_help_actions")
+cmd_help_dispatch = _on_use("commands.help", "cmd_help")
+cmd_help_hotkeys_render = _on_use("commands.help", "cmd_help_hotkeys")
+cmd_herdr_load = _on_use("commands.herdr_layout", "cmd_herdr_load")
+cmd_herdr_save = _on_use("commands.herdr_layout", "cmd_herdr_save")
+cmd_hooks_refresh = _on_use("commands.hooks_cmd", "cmd_hooks_refresh")
+cmd_json = _on_use("commands.setup", "cmd_json")
+cmd_ls = _on_use("commands.setup", "cmd_ls")
+cmd_new = _on_use("workspace.new", "cmd_new")
+cmd_open = _on_use("commands.setup", "cmd_open")
+cmd_recent = _on_use("commands.setup", "cmd_recent")
+cmd_rm = _on_use("commands.archive", "cmd_rm")
+cmd_setup = _on_use("commands.setup", "cmd_setup")
+cmd_tags_ls = _on_use("commands.setup", "cmd_tags_ls")
+cmd_tags_sync = _on_use("commands.setup", "cmd_tags_sync")
+cmd_test = _on_use("workspace.benchmark", "cmd_test")
+cmd_test_regression = _on_use("workspace.regression", "cmd_test_regression")
+cmd_tmux_load = _on_use("tmux.flow", "cmd_tmux_load")
+cmd_tmux_save = _on_use("tmux.flow", "cmd_tmux_save")
+cmd_utils = _on_use("commands.setup", "cmd_utils")
+compile_filter_expr = _on_use("workspace.filter_compile", "compile_filter_expr")
+dispatch_post_cli = _on_use("hooks.runtime", "dispatch_post_cli")
+dispatch_pre_cli = _on_use("hooks.runtime", "dispatch_pre_cli")
+run_post_commands = _on_use("workspace.projects", "run_post_commands")
+snapshot_target_from_path = _on_use("hooks.snapshot", "snapshot_target_from_path")
 
 # homebase.ui loads textual, more than half of the start-up time of a command.
 # Import it only inside the functions that open a screen.
@@ -110,6 +126,7 @@ def no_arg_flow(
     *,
     ctx: UIContext | None = None,
 ) -> int:
+    from ..commands import interactive_flow
     from ..commands.open_target import open_with_mode
     from ..tmux.flow import open_shell_in_dir
 
@@ -235,6 +252,8 @@ def _cmd_raycast(
     runtime_cfg,
     compile_filter_expr,
 ) -> int:
+    from ..commands import raycast as raycast_cmd
+
     if subcommand == "actions":
         return raycast_cmd.cmd_actions(
             base_dir,
@@ -307,8 +326,6 @@ def _build_ui_context(base_dir: Path, runtime_cfg, *, clear_query: bool) -> UICo
 
 def main(argv: list[str]) -> int:
     startup_trace.mark("imports done")
-    from ..commands.herdr_layout import cmd_herdr_load, cmd_herdr_save
-    from ..config import prefs as app_prefs  # noqa: F401  (alias for clarity)
     from ..config.hooks import HookConfigError, load_hook_refresh_config, load_hook_specs
     from ..config.prefs import (
         load_actions,
@@ -326,15 +343,8 @@ def main(argv: list[str]) -> int:
     )
     from ..config.property_defs import load_property_defs
     from ..hooks.loader import verify_all_specs
-    from ..hooks.runtime import dispatch_post_cli, dispatch_pre_cli
-    from ..hooks.snapshot import snapshot_target_from_path
-    from ..tmux.flow import cmd_tmux_load, cmd_tmux_save
-    from ..workspace.benchmark import cmd_benchmark, cmd_test
-    from ..workspace.filter_compile import compile_filter_expr
-    from ..workspace.new import cmd_new
-    from ..workspace.regression import cmd_test_regression
 
-    startup_trace.mark("command imports")
+    startup_trace.mark("config imports")
 
     parser = build_cli_parser()
     ns, rc = _parse_args(argv, parser)

@@ -4,11 +4,7 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
-
-from rich.console import Console
-from rich.text import Text
-from rich.tree import Tree
+from typing import TYPE_CHECKING, Any, Callable
 
 from ..config.tag_rules import (
     direct_parents,
@@ -17,6 +13,10 @@ from ..config.tag_rules import (
     resolve_for_display,
     roots,
 )
+
+if TYPE_CHECKING:
+    from rich.text import Text
+    from rich.tree import Tree
 
 
 def cmd_tags_sync(
@@ -457,6 +457,8 @@ def _build_label(
 ) -> Text:
     """One label row: rendered tag, plain name (if different),
     project count, parents, and the matching rule's raw spec."""
+    from rich.text import Text
+
     resolved = resolve_for_display(name, base_dir)
     line = Text()
     line.append(resolved.display, style=resolved.style_spec)
@@ -501,6 +503,10 @@ def cmd_tags_ls(
     Multi-parent tags appear once under each parent — the listing is
     a true tree, the underlying data is a DAG.
     """
+    from rich.console import Console
+    from rich.text import Text
+    from rich.tree import Tree
+
     active, archived = load_rows(base_dir)
     counts: dict[str, int] = {}
     for row in list(active) + list(archived):

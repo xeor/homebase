@@ -80,7 +80,7 @@ def test_cmd_recent_reads_the_cache_and_scans_only_when_it_is_empty(
 
     monkeypatch.setattr("homebase.workspace.rows.collect_workspace_rows", scan)
     monkeypatch.setattr("homebase.cache.api.cache_load_rows", lambda _b: ([row], [], 1))
-    monkeypatch.setattr(commands_setup, "sort_rows", lambda rows, _mode: rows)
+    monkeypatch.setattr("homebase.workspace.rows.sort_rows", lambda rows, _mode: rows)
     assert commands_setup.cmd_recent(tmp_path) == 0
     assert "cached" in capsys.readouterr().out
     assert scanned == []

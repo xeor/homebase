@@ -175,6 +175,39 @@ def test_plain_commands_do_not_load_textual(tmp_path: Path, argv: list[str]) -> 
     assert "textual loaded: False" in out
 
 
+def test_opening_a_shell_in_a_project_loads_no_scan_or_drawing_code(tmp_path: Path) -> None:
+    (tmp_path / "alpha").mkdir()
+    unwanted = [
+        "homebase.commands.archive",
+        "homebase.metadata.api",
+        "homebase.workspace.new",
+        "homebase.workspace.rows",
+        "rich",
+        "urllib.request",
+    ]
+    out = _modules_after(
+        "import sys; sys.argv = ['b', 'cd', 'alpha']\n"
+        "from homebase.cli import entrypoint\n"
+        "assert entrypoint() == 0\n"
+        f"print('loaded:', [name for name in {unwanted!r} if name in sys.modules])",
+        tmp_path,
+    )
+    assert "loaded: []" in out
+
+
+def test_every_command_imported_on_use_exists() -> None:
+    entry = importlib.import_module("homebase.cli.entry")
+    commands = [
+        value
+        for value in vars(entry).values()
+        if getattr(value, "__qualname__", "") == "_on_use.<locals>.call"
+    ]
+    assert len(commands) > 30
+    for command in commands:
+        module = importlib.import_module(command.__module__)
+        assert callable(getattr(module, command.__name__))
+
+
 def test_completion_shortcut_matches_the_full_parser(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:

@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import re
 import shutil
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 from ....metadata.api import append_base_log, ensure_base_marker, save_base_tags
@@ -153,6 +151,9 @@ class DownloadSource(Source):
         )
 
     def apply(self, plan: NewPlan, ctx: NewContext) -> NewResult:
+        import urllib.error
+        import urllib.request
+
         target = plan.target
         if target.exists():
             raise ValueError(f"target already exists: {target}")

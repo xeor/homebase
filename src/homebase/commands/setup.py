@@ -5,7 +5,7 @@ from typing import Callable
 
 from ..config.prefs import nested_discovery_enabled, set_nested_discovery_enabled
 from ..core import nested as nested_utils
-from ..core import prompting, setup_tools
+from ..core import prompting
 from ..core import utils as core_utils
 from ..core.constants import (
     ARCHIVE_DIR_NAME,
@@ -14,9 +14,6 @@ from ..core.constants import (
     TMUX_BIN_CANDIDATES,
 )
 from ..core.models import ProjectRow
-from ..workspace import discovery_helpers
-from ..workspace.rows import sort_rows
-from ..workspace.tag_sync import sync_tag_symlinks_detailed
 from . import basic as commands_basic
 
 
@@ -105,6 +102,7 @@ def cmd_setup(
     dry_run: bool = False,
     json_output: bool = False,
 ) -> int:
+    from ..core import setup_tools
     from ..core.setup_model import MainThreadActivator
     from ..tmux.focus_debug import build_focus_debug_tools
     from .debug_tools import build_dev_debug_tools
@@ -132,10 +130,14 @@ def cmd_setup(
 
 
 def cmd_cache_warm() -> int:
+    from ..core import setup_tools
+
     return setup_tools.cmd_cache_warm()
 
 
 def cmd_tags_sync(base_dir: Path, verbose: bool = True, debug: bool = False) -> int:
+    from ..workspace.tag_sync import sync_tag_symlinks_detailed
+
     return commands_basic.cmd_tags_sync(
         base_dir,
         sync_tag_symlinks_detailed=lambda bd, v, d: sync_tag_symlinks_detailed(
@@ -248,6 +250,8 @@ def cmd_json(
 
 
 def cmd_recent(base_dir: Path) -> int:
+    from ..workspace.rows import sort_rows
+
     return commands_basic.cmd_recent(
         base_dir,
         load_projects=lambda bd: _load_cached_rows(bd)[0],
@@ -283,6 +287,8 @@ def cmd_open(base_dir: Path, name: str) -> int:
 def _scan_nested_markers_all(
     base_dir: Path,
 ) -> tuple[dict[str, int], list[dict[str, object]]]:
+    from ..workspace import discovery_helpers
+
     return nested_utils.scan_nested_markers_all(
         base_dir,
         base_marker_file=BASE_MARKER_FILE,
