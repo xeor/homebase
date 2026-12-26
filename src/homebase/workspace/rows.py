@@ -8,8 +8,10 @@ from typing import Any
 from ..archive import ops as archive_ops
 from ..cache import queue as queue_utils
 from ..cache.api import (
+    cache_load_git_info,
     cache_load_opened_map,
     cache_load_packed_meta,
+    cache_save_git_info,
     cache_save_packed_meta,
 )
 from ..core import utils as core_utils
@@ -26,7 +28,14 @@ from ..core.packed_meta import packed_meta_seed, packed_meta_take_new
 from ..metadata.api import load_base_meta, load_base_repo_dir
 from . import discovery as discovery_utils
 from . import discovery_helpers, filter_compile
-from .projects import classify_name, git_info_many, project_row, refresh_row_caches
+from .projects import (
+    classify_name,
+    git_info_many,
+    git_info_seed,
+    git_info_take_new,
+    project_row,
+    refresh_row_caches,
+)
 
 _FILTER_TOKEN_RE = filter_compile._FILTER_TOKEN_RE
 
@@ -112,6 +121,33 @@ def _persist_packed_meta(base_dir: Path) -> None:
         return
 
 
+_GIT_INFO_SEEDED: set[Path] = set()
+
+
+def _seed_git_info(base_dir: Path) -> list[str]:
+    """Returns the paths that were read from disk, none after the first time."""
+    if base_dir in _GIT_INFO_SEEDED:
+        return []
+    _GIT_INFO_SEEDED.add(base_dir)
+    try:
+        entries = cache_load_git_info(base_dir)
+    except (OSError, sqlite3.Error):
+        return []
+    git_info_seed(entries)
+    return [path for path, _entry in entries]
+
+
+def _persist_git_info(base_dir: Path, seeded: list[str], rows: list[ProjectRow]) -> None:
+    entries = git_info_take_new()
+    gone = sorted(set(seeded) - {str(row.path) for row in rows})
+    if not entries and not gone:
+        return
+    try:
+        cache_save_git_info(base_dir, entries, gone)
+    except (OSError, sqlite3.Error):
+        return
+
+
 def collect_workspace_rows(
     base_dir: Path,
     include_git_dirty: bool = True,
@@ -119,6 +155,7 @@ def collect_workspace_rows(
     size_cache: dict[Path, tuple[int, int]] | None = None,
 ) -> tuple[list[ProjectRow], list[ProjectRow]]:
     _seed_packed_meta(base_dir)
+    git_paths = _seed_git_info(base_dir)
     opened_ts_map = cache_load_opened_map(base_dir)
     nested = _resolve_include_nested(base_dir, include_nested)
     active = collect_projects(
@@ -136,6 +173,7 @@ def collect_workspace_rows(
         opened_ts_map=opened_ts_map,
     )
     _persist_packed_meta(base_dir)
+    _persist_git_info(base_dir, git_paths, [*active, *archived])
     return active, archived
 
 

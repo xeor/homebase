@@ -218,6 +218,8 @@ def _next_available_alpha_name(
 GitInfoEntry = tuple[int, str, str, int, str | None]
 _GIT_INFO_CACHE: dict[Path, GitInfoEntry] = {}
 _GIT_INFO_CACHE_MAX = 8192
+# Entries of _GIT_INFO_CACHE that are not on disk yet.
+_GIT_INFO_NEW: dict[Path, GitInfoEntry] = {}
 _HEAD_BRANCH_PREFIX = "ref: refs/heads/"
 _COMMIT_ID_RE = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 
@@ -432,7 +434,26 @@ def _maybe_cache_git_info(
         return
     if len(_GIT_INFO_CACHE) >= _GIT_INFO_CACHE_MAX:
         _GIT_INFO_CACHE.clear()
-    _GIT_INFO_CACHE[path] = (sig[0], sig[1], branch, git_ts, cached_side_dirty)
+        _GIT_INFO_NEW.clear()
+    entry = (sig[0], sig[1], branch, git_ts, cached_side_dirty)
+    _GIT_INFO_CACHE[path] = entry
+    _GIT_INFO_NEW[path] = entry
+
+
+def git_info_seed(entries: list[tuple[str, GitInfoEntry]]) -> None:
+    """Entries saved by an earlier run. Each is used only while HEAD and the index
+    of the repository are still the same."""
+    for path, entry in entries[:_GIT_INFO_CACHE_MAX]:
+        _GIT_INFO_CACHE.setdefault(Path(path), entry)
+
+
+def git_info_take_new() -> list[tuple[str, GitInfoEntry]]:
+    """Entries made since the last call, for saving."""
+    out: list[tuple[str, GitInfoEntry]] = []
+    while _GIT_INFO_NEW:
+        path, entry = _GIT_INFO_NEW.popitem()
+        out.append((str(path), entry))
+    return out
 
 
 def git_info(

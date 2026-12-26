@@ -176,6 +176,20 @@ def cache_full_scan_ts(base_dir: Path) -> int:
     return cache_store.cache_read_meta_int(base_dir, "full_scan_ts")
 
 
+def cache_load_git_info(base_dir: Path) -> list[cache_store.GitInfoRow]:
+    return cache_store.cache_load_git_info(
+        base_dir, cache_schema_version=CACHE_SCHEMA_VERSION
+    )
+
+
+def cache_save_git_info(
+    base_dir: Path, entries: list[cache_store.GitInfoRow], gone: list[str]
+) -> None:
+    cache_store.cache_save_git_info(
+        base_dir, cache_schema_version=CACHE_SCHEMA_VERSION, entries=entries, gone=gone
+    )
+
+
 def cache_load_packed_meta(base_dir: Path) -> list[cache_store.PackedMetaEntry]:
     return cache_store.cache_load_packed_meta(
         base_dir, cache_schema_version=CACHE_SCHEMA_VERSION

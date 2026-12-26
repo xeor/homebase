@@ -219,6 +219,18 @@ def _create_ancillary_tables(conn: sqlite3.Connection) -> None:
     )
     conn.execute(
         """
+        CREATE TABLE IF NOT EXISTS git_info (
+            path TEXT PRIMARY KEY,
+            index_mtime_ns INTEGER NOT NULL,
+            head TEXT NOT NULL,
+            branch TEXT NOT NULL,
+            git_ts INTEGER NOT NULL,
+            staged TEXT
+        )
+        """
+    )
+    conn.execute(
+        """
         CREATE TABLE IF NOT EXISTS worktree_health_rows (
             path TEXT PRIMARY KEY,
             inputs_sig TEXT NOT NULL,
@@ -574,6 +586,47 @@ def cache_read_meta_int(base_dir: Path, key: str) -> int:
         return _read_meta_int(conn, key)
     except sqlite3.OperationalError:
         return 0
+    finally:
+        conn.close()
+
+
+# Path, and index mtime, HEAD, branch, last commit time, staged changes.
+GitInfoRow = tuple[str, tuple[int, str, str, int, str | None]]
+
+
+def cache_load_git_info(base_dir: Path, *, cache_schema_version: int) -> list[GitInfoRow]:
+    if not cache_db_path(base_dir).is_file():
+        return []
+    conn = cache_connect(base_dir)
+    try:
+        cache_init(conn, cache_schema_version=cache_schema_version)
+        rows = conn.execute(
+            "SELECT path, index_mtime_ns, head, branch, git_ts, staged FROM git_info"
+        ).fetchall()
+    finally:
+        conn.close()
+    return [
+        (str(r[0]), (int(r[1]), str(r[2]), str(r[3]), int(r[4]), r[5])) for r in rows
+    ]
+
+
+def cache_save_git_info(
+    base_dir: Path,
+    *,
+    cache_schema_version: int,
+    entries: list[GitInfoRow],
+    gone: list[str],
+) -> None:
+    conn = cache_connect(base_dir)
+    try:
+        cache_init(conn, cache_schema_version=cache_schema_version)
+        conn.executemany("DELETE FROM git_info WHERE path = ?", [(path,) for path in gone])
+        conn.executemany(
+            "INSERT OR REPLACE INTO git_info"
+            "(path, index_mtime_ns, head, branch, git_ts, staged) VALUES(?, ?, ?, ?, ?, ?)",
+            [(path, *entry) for path, entry in entries],
+        )
+        conn.commit()
     finally:
         conn.close()
 

@@ -1,9 +1,11 @@
 """A full scan builds the same rows with git run up front in parallel."""
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
+from homebase.cache.api import cache_load_git_info
 from homebase.workspace import projects, rows
 
 
@@ -37,3 +39,39 @@ def test_scan_matches_rows_built_one_by_one(tmp_path: Path, monkeypatch) -> None
     (old,) = archived
     assert (old.name, old.branch, old.is_tmp, old.archived) == ("old.tmp", "gone", True, True)
     assert "gone" in old.haystack_lower
+
+
+def test_next_run_uses_saved_git_info(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("BASE_DIR", str(tmp_path))
+    for name in ("a", "b", "gone"):
+        _repo(tmp_path / name, "main")
+
+    def new_process_scan() -> tuple[list, list[Path]]:
+        projects._GIT_INFO_CACHE.clear()
+        projects._GIT_INFO_NEW.clear()
+        rows._GIT_INFO_SEEDED.clear()
+        asked: list[Path] = []
+        real = projects._read_last_commit_ts
+
+        def read_last_commit_ts(repo: Path) -> int:
+            asked.append(repo)
+            return real(repo)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(projects, "_read_last_commit_ts", read_last_commit_ts)
+            return rows.collect_workspace_rows(tmp_path, include_git_dirty=False)[0], asked
+
+    first, asked = new_process_scan()
+    assert len(asked) == 3
+    second, asked = new_process_scan()
+    assert asked == []
+    assert [(r.name, r.branch, r.git_ts) for r in second] == [
+        (r.name, r.branch, r.git_ts) for r in first
+    ]
+
+    shutil.rmtree(tmp_path / "gone")
+    subprocess.run(["git", "checkout", "-q", "-b", "side"], cwd=tmp_path / "a", check=True)
+    third, asked = new_process_scan()
+    assert [path.name for path in asked] == ["a"]
+    assert [(r.name, r.branch) for r in third] == [("a", "side"), ("b", "main")]
+    assert {Path(path).name for path, _entry in cache_load_git_info(tmp_path)} == {"a", "b"}
