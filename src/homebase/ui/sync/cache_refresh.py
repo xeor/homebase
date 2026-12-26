@@ -17,6 +17,17 @@ from ...workspace.rows import collect_workspace_rows
 from .cache_owner import is_cache_owner, show_reloaded_rows
 
 
+def startup_scan_reason(*, has_rows: bool, full_scan_ts: int, cache_max_age_s: int) -> str:
+    """Why the TUI needs a full scan at start, or ""."""
+    if not has_rows:
+        return "cold start"
+    # Single-row writes touch the last refresh time, so only the last full scan
+    # tells how old the other rows are.
+    if int(time.time()) - full_scan_ts > cache_max_age_s:
+        return "stale cache"
+    return ""
+
+
 def start_cache_refresh(
     app: Any,
     *,

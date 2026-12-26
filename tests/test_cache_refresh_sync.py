@@ -292,3 +292,11 @@ def test_start_cache_refresh_asks_owner_tui(tmp_path: Path) -> None:
     assert app.cache_worker_running is False
     request = take_cache_refresh_request(tmp_path)
     assert request is not None and request[0] == "hard inconsistency"
+
+
+def test_startup_scan_depends_only_on_the_last_full_scan() -> None:
+    now = int(time.time())
+    reason = cache_refresh.startup_scan_reason
+    assert reason(has_rows=False, full_scan_ts=now, cache_max_age_s=120) == "cold start"
+    assert reason(has_rows=True, full_scan_ts=now - 600, cache_max_age_s=120) == "stale cache"
+    assert reason(has_rows=True, full_scan_ts=now, cache_max_age_s=120) == ""

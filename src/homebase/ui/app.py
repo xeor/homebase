@@ -998,13 +998,15 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
         self.set_interval(2.0, self._check_cache_concurrency)
         self._check_cache_concurrency()
         startup_trace.mark("cache owner checked")
-        if not self.active_rows and not self.archived_rows:
+        scan_reason = textual_ui_cache_refresh.startup_scan_reason(
+            has_rows=bool(self.active_rows or self.archived_rows),
+            full_scan_ts=self.full_scan_seen_ts,
+            cache_max_age_s=CACHE_MAX_AGE_S,
+        )
+        if scan_reason:
+            # force: without it a recent single-row write would cancel the scan.
             self.call_after_refresh(
-                lambda: self._start_cache_refresh("cold start", force=True)
-            )
-        elif int(time.time()) - self.full_scan_seen_ts > CACHE_MAX_AGE_S:
-            self.call_after_refresh(
-                lambda: self._start_cache_refresh("stale cache", force=False)
+                lambda: self._start_cache_refresh(scan_reason, force=True)
             )
         if self.start_new_mode:
             self.call_after_refresh(self.action_new_project)
