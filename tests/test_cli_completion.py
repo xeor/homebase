@@ -1,8 +1,76 @@
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
+import pytest
+
 from homebase.cli import completion as cli_completion
+from homebase.cli.parser import build_cli_parser
+
+_VALUE_FLAGS_WITH_CANDIDATES = {
+    "--base-folder", "--output", "--project", "--path", "--filter", "--as",
+    "--template", "--case", "--open-mode",
+}
+
+
+def _walk_parser(
+    parser: argparse.ArgumentParser, path: str = ""
+) -> dict[str, dict[str, argparse.Action]]:
+    out: dict[str, dict[str, argparse.Action]] = {path: {}}
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for name, child in action.choices.items():
+                if name != "__complete":
+                    out.update(_walk_parser(child, f"{path} {name}".strip()))
+        elif not isinstance(action, argparse._HelpAction):
+            out[path].update(dict.fromkeys(action.option_strings, action))
+    return out
+
+
+def test_completion_offers_exactly_the_commands_and_flags_of_the_parser() -> None:
+    commands = _walk_parser(build_cli_parser())
+    top_flags = set(commands.pop(""))
+    assert set(cli_completion.GLOBAL_FLAGS) == top_flags | {"--help"}
+    assert {k: set(v) for k, v in cli_completion.COMMAND_FLAGS.items()} == {
+        k: set(v) for k, v in commands.items()
+    }
+
+
+def test_completion_knows_every_flag_that_takes_a_value() -> None:
+    for flags in _walk_parser(build_cli_parser()).values():
+        for flag, action in flags.items():
+            if action.nargs in (0, "?"):
+                continue
+            if flag in cli_completion.FLAG_CHOICES:
+                assert cli_completion.FLAG_CHOICES[flag] == tuple(action.choices or ())
+            else:
+                assert (
+                    flag in cli_completion.FREE_VALUE_FLAGS
+                    or flag in _VALUE_FLAGS_WITH_CANDIDATES
+                ), flag
+
+
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        (["cache", "warm", ""], []),
+        (["archive", ""], ["--yes", "-y", "ls", "mv", "restore", "undo"]),
+        (["archive", "ls", ""], []),
+        (["tags", "ls", ""], []),
+        (["tags", "sync-_tags", ""], ["--debug"]),
+        (["shell-init", ""], ["bash", "fish", "zsh"]),
+        (["help", "to"], ["topics"]),
+        (["--open-mode", "tmux_tab_load_"], ["tmux_tab_load_or_goto"]),
+    ],
+)
+def test_completion_offers_only_what_fits_the_position(
+    tmp_path: Path, words: list[str], expected: list[str]
+) -> None:
+    out = cli_completion.completion_candidates(
+        words, len(words), base_dir=tmp_path, cwd=tmp_path
+    )
+    assert out == expected
 
 
 def test_completion_script_contains_shell_hooks() -> None:
@@ -105,7 +173,7 @@ def test_completion_includes_integration_raycast() -> None:
     out = cli_completion.completion_candidates(
         ["integration", "raycast", ""], 3, base_dir=Path(".")
     )
-    assert out == ["actions", "projects", "run"]
+    assert out == ["actions", "opened", "projects", "run", "snapshot"]
 
 
 def test_completion_cd_lists_active_projects(tmp_path: Path) -> None:
@@ -290,10 +358,12 @@ def test_completion_fix_nested_dir(tmp_path: Path) -> None:
     assert "outer/child/" in out
 
 
-def test_completion_rm_offers_projects_and_force(tmp_path: Path) -> None:
+def test_completion_rm_offers_dirs_in_cwd_and_force(tmp_path: Path) -> None:
     (tmp_path / "foo").mkdir()
-    out = cli_completion.completion_candidates(["rm", ""], 2, base_dir=tmp_path)
-    assert "foo" in out
+    out = cli_completion.completion_candidates(
+        ["rm", ""], 2, base_dir=tmp_path / "elsewhere", cwd=tmp_path
+    )
+    assert "foo/" in out
     assert "--force" in out
     assert "--force-outside-base" in out
 

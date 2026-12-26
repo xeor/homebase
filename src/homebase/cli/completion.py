@@ -2,36 +2,107 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Callable
 
-_TOP_LEVEL_COMMANDS = [
-    "help",
-    "version",
-    "ls",
-    "json",
-    "new",
-    "n",
-    "recent",
-    "setup",
-    "cache",
-    "tags",
-    "utils",
-    "a",
-    "cd",
-    "open",
-    "rm",
-    "fix",
-    "fix-worktrees",
-    "health",
-    "archive",
-    "tmux",
-    "herdr",
-    "integration",
-    "benchmark",
-    "test",
-    "example",
-    "completion",
-    "shell-init",
-]
+GLOBAL_FLAGS = (
+    "--base-folder", "--tmux-session", "--filter", "--clear-query", "--open-mode",
+    "-v", "--verbose", "--debug-timers", "--startup-trace", "--help",
+)
+_NEW_FLAGS = (
+    "--empty", "--local", "--git", "--download", "--downloaded", "--worktree",
+    "--as", "--from", "--tag", "--template", "--tmp", "--no-tmp", "--timestamp",
+    "--no-timestamp", "--open", "--no-open", "--cd", "--no-cd", "--confirm",
+    "--no-confirm", "--ts-name", "--alpha-name", "--ask-name", "--ask-source",
+    "--post", "--yes", "--dry-run", "--archive", "--multi",
+)
+# Command path -> its flags. tests/test_cli_completion.py compares it with the parser.
+COMMAND_FLAGS: dict[str, tuple[str, ...]] = {
+    "version": (),
+    "help": ("--source", "--bound", "--view"),
+    "ls": (
+        "-l", "--long", "--git", "--archived", "--created", "--active", "--wip",
+        "--worktree-of", "--src", "--path", "--description", "--props",
+    ),
+    "json": ("--archived", "--archived-only"),
+    "new": _NEW_FLAGS,
+    "n": _NEW_FLAGS,
+    "completion": (),
+    "shell-init": (),
+    "recent": (),
+    "setup": ("--dry-run", "--json"),
+    "daemon": ("--once", "--plain"),
+    "cache": (),
+    "cache warm": (),
+    "tags": (),
+    "tags sync-_tags": ("--debug",),
+    "tags ls": (),
+    "hooks": (),
+    "hooks refresh": (
+        "--all", "--project", "--tag", "--filter", "--hook", "--event",
+        "--archived", "--dry-run",
+    ),
+    "utils": (),
+    "utils opt-in-nested-discovery": (),
+    "a": ("--yes", "-y"),
+    "cd": (),
+    "open": (),
+    "integration": (),
+    "integration raycast": (),
+    "integration raycast actions": (),
+    "integration raycast projects": (),
+    "integration raycast run": (),
+    "integration raycast opened": (),
+    "integration raycast snapshot": (),
+    "deworktree": (),
+    "fix-worktrees": ("--apply",),
+    "health": ("--json",),
+    "rm": ("--force-outside-base", "--force", "-f"),
+    "fix": (
+        "--all", "--yes", "-y", "--marker", "--no-marker", "--archive-entry",
+        "--no-archive-entry", "--repo-dir", "--no-repo-dir",
+    ),
+    "archive": ("--yes", "-y"),
+    "archive mv": ("--yes", "-y"),
+    "archive ls": (),
+    "archive undo": (),
+    "archive restore": (),
+    "tmux": (),
+    "tmux load": (),
+    "tmux save": (
+        "--output", "--stdout", "--debug", "--pane-id", "--session-id", "--pause",
+    ),
+    "herdr": (),
+    "herdr save": ("--workspace", "--all"),
+    "herdr load": ("--ask",),
+    "benchmark": (),
+    "benchmark run": ("--comment", "--keep-basefolder"),
+    "benchmark results": ("--ignore-featureset",),
+    "example": (),
+    "example generate": ("--path", "--count", "--seed"),
+    "test": ("--comment", "--keep-basefolder"),
+    "test regression": ("--list", "--case"),
+}
+FLAG_CHOICES: dict[str, tuple[str, ...]] = {
+    "--source": ("builtin", "config", "overridden"),
+    "--bound": ("bound", "unbound"),
+    "--view": ("active", "archive"),
+}
+# Flags that take a value there is nothing to offer for.
+FREE_VALUE_FLAGS = frozenset(
+    {
+        "--tmux-session", "--comment", "--pane-id", "--session-id", "--workspace",
+        "--ignore-featureset", "--tag", "--from", "--post", "--count", "--seed",
+        "--hook", "--event",
+    }
+)
+_DIR_VALUE_FLAGS = frozenset({"--base-folder", "--output", "--project"})
+_DIR_ARGUMENT_COMMANDS = frozenset(
+    {
+        "a", "rm", "fix", "deworktree", "archive mv", "tmux load", "tmux save",
+        "herdr load",
+    }
+)
+_SHELLS = ("bash", "zsh", "fish")
 
 
 def _active_project_names(base_dir: Path) -> list[str]:
@@ -121,33 +192,6 @@ def _new_template_keys(base_dir: Path) -> list[str]:
     return discover_copier_templates(base_dir)
 
 
-_NEW_MODE_FLAGS = ("--empty", "--local", "--git", "--download", "--downloaded")
-_NEW_COMMON_FLAGS = (
-    "--archive",
-    "--tag",
-    "--template",
-    "--tmp",
-    "--no-tmp",
-    "--timestamp",
-    "--no-timestamp",
-    "--open",
-    "--no-open",
-    "--cd",
-    "--no-cd",
-    "--confirm",
-    "--no-confirm",
-    "--ts-name",
-    "--alpha-name",
-    "--ask-name",
-    "--ask-source",
-    "--post",
-    "--yes",
-    "--dry-run",
-    "--multi",
-    "--as",
-)
-
-
 def _regression_case_names() -> list[str]:
     from ..workspace.regression import _regression_cases
 
@@ -222,51 +266,79 @@ def completion_candidates(
         prev = str(tokens[idx - 2])
 
     if idx <= 1:
-        candidates = [
-            *_TOP_LEVEL_COMMANDS,
-            "--base-folder",
-            "--filter",
-            "--help",
-        ]
-    elif prev == "--filter":
-        candidates = _named_filter_keys(base_dir)
+        candidates = [*(c for c in COMMAND_FLAGS if " " not in c), *GLOBAL_FLAGS]
     else:
-        cmd = str(tokens[0]) if tokens else ""
-        candidates = _subcommand_candidates(
-            cmd, tokens, idx, prev, base_dir=base_dir,
-            cwd=cwd if cwd is not None else Path.cwd(),
-            token=token,
+        command = _command_path(tokens[: idx - 1])
+        cwd = cwd if cwd is not None else Path.cwd()
+        values = _flag_value_candidates(
+            prev, command, token, base_dir=base_dir, cwd=cwd
+        )
+        candidates = (
+            values
+            if values is not None
+            else [
+                *_subcommands(command),
+                *COMMAND_FLAGS.get(command, ()),
+                *_argument_candidates(
+                    command, tokens, idx, token, base_dir=base_dir, cwd=cwd
+                ),
+            ]
         )
     out = [c for c in candidates if c.startswith(token)]
     return sorted(set(out))
 
 
-_LS_FLAGS = [
-    "-l", "--long", "--git", "--archived", "--created", "--active", "--wip",
-    "--worktree-of", "--src", "--path", "--description", "--props",
-]
-_FIX_FLAGS = [
-    "--all", "--yes", "--marker", "--no-marker", "--archive-entry",
-    "--no-archive-entry",
-]
-_SIMPLE_SUB_CANDIDATES = {
-    "ls": _LS_FLAGS,
-    "json": ["--archived", "--archived-only"],
-    "fix-worktrees": ["--apply"],
-    "health": ["--json"],
-    "setup": ["--yes", "--no-tmux-binding"],
-    "cache": ["warm"],
-    "tags": ["sync-_tags", "ls", "--debug"],
-    "utils": ["opt-in-nested-discovery"],
-    "archive": ["mv", "ls", "undo", "restore", "--yes"],
-    "completion": ["bash", "zsh", "fish"],
-}
-_BARE_VALUE_PREVS = frozenset(
-    {
-        "--filter", "--name", "--comment", "--output", "--pane-id",
-        "--session-id", "--ignore-featureset",
+def _command_path(words: list[str]) -> str:
+    path = words[0] if words else ""
+    for word in words[1:]:
+        if f"{path} {word}" in COMMAND_FLAGS:
+            path = f"{path} {word}"
+    return path
+
+
+def _subcommands(command: str) -> list[str]:
+    prefix = f"{command} "
+    rest = [c.removeprefix(prefix) for c in COMMAND_FLAGS if c.startswith(prefix)]
+    return [name for name in rest if " " not in name]
+
+
+def _flag_value_candidates(
+    prev: str, command: str, token: str, *, base_dir: Path, cwd: Path
+) -> list[str] | None:
+    """Values for the flag in ``prev``. None when it takes no value."""
+    if prev in _DIR_VALUE_FLAGS or (prev, command) == ("--path", "example generate"):
+        return _dir_candidates(token, cwd)
+    if prev in FREE_VALUE_FLAGS:
+        return []
+    if prev in FLAG_CHOICES:
+        return list(FLAG_CHOICES[prev])
+    if prev == "--open-mode":
+        from ..core.constants import OPEN_MODE_PROFILES
+
+        return [str(profile["id"]) for profile in OPEN_MODE_PROFILES]
+    by_flag: dict[str, Callable[[], list[str]]] = {
+        "--filter": lambda: _named_filter_keys(base_dir),
+        "--as": lambda: _new_child_source_keys(base_dir),
+        "--template": lambda: _new_template_keys(base_dir),
+        "--case": _regression_case_names,
     }
-)
+    return by_flag[prev]() if prev in by_flag else None
+
+
+def _argument_candidates(
+    command: str, words: list[str], cword: int, token: str, *, base_dir: Path, cwd: Path
+) -> list[str]:
+    if command in {"cd", "open"}:
+        return _cd_candidates(words, cword, base_dir=base_dir)
+    if command in _DIR_ARGUMENT_COMMANDS:
+        return _dir_candidates(token, cwd)
+    if command in {"completion", "shell-init"}:
+        return list(_SHELLS)
+    if command == "help":
+        from ..commands.help import TOPICS
+
+        return ["topics", *TOPICS]
+    return []
 
 
 def run_complete(args: list[str]) -> int | None:
@@ -285,128 +357,6 @@ def run_complete(args: list[str]) -> int | None:
     for value in completion_candidates(words, int(args[1]), base_dir=base_dir):
         print(value)
     return 0
-
-
-def _new_candidates(prev: str, base_dir: Path) -> list[str]:
-    if prev == "--as":
-        return _new_child_source_keys(base_dir)
-    if prev == "--template":
-        return _new_template_keys(base_dir)
-    return [*_NEW_MODE_FLAGS, *_NEW_COMMON_FLAGS]
-
-
-def _tmux_candidates(words: list[str], cword: int) -> list[str]:
-    if cword == 2:
-        return ["load", "save"]
-    if len(words) >= 2 and words[1] == "save":
-        return ["--output", "--stdout", "--debug", "--pane-id", "--session-id"]
-    return []
-
-
-def _herdr_candidates(words: list[str], cword: int) -> list[str]:
-    if cword == 2:
-        return ["save", "load"]
-    if len(words) >= 2 and words[1] == "save":
-        return ["--workspace", "--all"]
-    if len(words) >= 2 and words[1] == "load":
-        return ["--ask"]
-    return []
-
-
-def _integration_candidates(words: list[str], cword: int) -> list[str]:
-    if cword == 2:
-        return ["raycast"]
-    if len(words) >= 2 and words[1] == "raycast":
-        return ["actions", "projects", "run"]
-    return []
-
-
-def _benchmark_candidates(words: list[str], cword: int) -> list[str]:
-    if cword == 2:
-        return ["run", "results"]
-    if len(words) >= 2 and words[1] == "run":
-        return ["--comment", "--keep-basefolder"]
-    if len(words) >= 2 and words[1] == "results":
-        return ["--ignore-featureset"]
-    return []
-
-
-def _test_candidates(words: list[str], cword: int, prev: str) -> list[str]:
-    if cword == 2:
-        return ["regression", "--comment", "--keep-basefolder"]
-    if len(words) >= 2 and words[1] == "regression":
-        if prev == "--case":
-            return _regression_case_names()
-        return ["--list", "--case"]
-    return ["--comment", "--keep-basefolder"]
-
-
-def _example_candidates(
-    words: list[str], cword: int, prev: str, *, cwd: Path, token: str
-) -> list[str]:
-    if prev == "--path":
-        return _dir_candidates(token, cwd)
-    if cword == 2:
-        return ["generate"]
-    if len(words) >= 2 and words[1] == "generate":
-        return ["--path", "--count", "--seed"]
-    return []
-
-
-def _secondary_subcommand_candidates(
-    cmd: str,
-    words: list[str],
-    cword: int,
-    prev: str,
-    *,
-    cwd: Path,
-    token: str,
-) -> list[str]:
-    if cmd == "tmux":
-        return _tmux_candidates(words, cword)
-    if cmd == "herdr":
-        return _herdr_candidates(words, cword)
-    if cmd == "integration":
-        return _integration_candidates(words, cword)
-    if cmd == "benchmark":
-        return _benchmark_candidates(words, cword)
-    if cmd == "test":
-        return _test_candidates(words, cword, prev)
-    if cmd == "example":
-        return _example_candidates(words, cword, prev, cwd=cwd, token=token)
-    return []
-
-
-def _subcommand_candidates(
-    cmd: str,
-    words: list[str],
-    cword: int,
-    prev: str,
-    *,
-    base_dir: Path,
-    cwd: Path,
-    token: str,
-) -> list[str]:
-    if prev == "--base-folder" or prev in _BARE_VALUE_PREVS:
-        return []
-    if cmd in {"new", "n"}:
-        return _new_candidates(prev, base_dir)
-    if cmd in _SIMPLE_SUB_CANDIDATES:
-        return list(_SIMPLE_SUB_CANDIDATES[cmd])
-    if cmd in {"cd", "open"}:
-        return _cd_candidates(words, cword, base_dir=base_dir)
-    if cmd == "rm":
-        return [*_active_project_names(base_dir), "--force", "--force-outside-base"]
-    if cmd == "fix":
-        return [*_dir_candidates(token, cwd), *_FIX_FLAGS]
-    return _secondary_subcommand_candidates(
-        cmd,
-        words,
-        cword,
-        prev,
-        cwd=cwd,
-        token=token,
-    )
 
 
 def completion_script(shell: str) -> str:
