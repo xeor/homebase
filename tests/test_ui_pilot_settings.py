@@ -119,3 +119,29 @@ async def test_unchanged_side_panel_is_not_laid_out_again(tmp_path, monkeypatch)
         assert app.query_one("#side_readme_edit", Button).display
         assert not app.query_one("#side_readme_create", Button).display
         assert app.side_tab_labels_shown["readme"] == ("README.md", True)
+
+
+async def test_markdown_viewers_are_made_when_their_tab_is_opened(tmp_path) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / ".base.yaml").write_text("tags: []\n", encoding="utf-8")
+    (project / "README.md").write_text("# Hello\n", encoding="utf-8")
+    cache_store_rows(tmp_path, [project_row(project)], [])
+    app = BApp(tmp_path, ctx=_ctx(tmp_path))
+    async with app.run_test() as pilot:
+        app.side_main_tab = "selected"
+        app.side_selected_tab = "overview"
+        app._refresh_side()
+        await pilot.pause()
+        panel = app.query_one("#side_readme_panel", Vertical)
+        assert not panel.query("#side_readme")
+
+        app.side_selected_tab = "readme"
+        app._sync_side_tab_visibility()
+        app._refresh_side()
+        app._refresh_side()
+        await pilot.pause(0.2)
+        viewer = panel.query_one("#side_readme")
+        assert panel.children[0] is viewer
+        assert viewer.document.source == "# Hello\n"
+        assert not app.query_one("#side_notes_panel", Vertical).query("#side_notes")

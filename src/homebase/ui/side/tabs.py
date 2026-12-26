@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from rich.text import Text
+from textual.containers import Vertical
 from textual.widgets import Button, Static, Tab, Tabs
 
 from ...core.constants import COLOR_DYNAMIC_FILE_HEX
@@ -18,7 +19,7 @@ from ...core.utils import (
 from ...workspace.project_info import project_info_text
 from ..query.notes_paths import render_notes_template
 from ..sync.last_commit import last_commit_text
-from ..widgets import ReadmeMarkdownViewer, show_text
+from ..widgets import show_text
 from .hooks_panel import render_hooks_panel
 
 
@@ -94,9 +95,21 @@ def _settings_tab_lines(app: Any, *, general_info: Static) -> list[str]:
     return ["[dim]no settings view[/]"]
 
 
+def _show_markdown(app: Any, name: str, text: str) -> None:
+    """Show ``text`` in the README or notes viewer, made when first needed."""
+    from ..markdown_view import ReadmeMarkdownViewer
+
+    panel = app.query_one(f"#side_{name}_panel", Vertical)
+    for viewer in panel.query(ReadmeMarkdownViewer):
+        viewer.show(text)
+        return
+    viewer = ReadmeMarkdownViewer(text, id=f"side_{name}")
+    viewer.can_focus = False
+    panel.mount(viewer, before=0)
+
+
 def _refresh_readme_tab(
     app: Any,
-    readme_view: ReadmeMarkdownViewer,
     readme_create_btn: Button,
     readme_edit_btn: Button,
 ) -> None:
@@ -106,7 +119,7 @@ def _refresh_readme_tab(
         app.side_readme_rendered_path = None
         placeholder = "# README.md\n\nREADME.md not found."
         if app.side_readme_rendered_text != placeholder:
-            readme_view.document.update(placeholder)
+            _show_markdown(app, "readme", placeholder)
             app.side_readme_rendered_text = placeholder
         readme_create_btn.display = True
         readme_edit_btn.display = False
@@ -123,7 +136,7 @@ def _refresh_readme_tab(
         app.side_readme_rendered_path != readme_path
         or app.side_readme_rendered_text != readme_text
     ):
-        readme_view.document.update(readme_text)
+        _show_markdown(app, "readme", readme_text)
         app.side_readme_rendered_path = readme_path
         app.side_readme_rendered_text = readme_text
 
@@ -144,20 +157,19 @@ def _notes_case_mismatch_text(notes_path: Path, actual_name: str) -> str:
 
 
 def _update_notes_view(
-    app: Any, notes_view: ReadmeMarkdownViewer, new_text: str, new_path: Path | None
+    app: Any, new_text: str, new_path: Path | None
 ) -> None:
     if (
         app.side_notes_rendered_path != new_path
         or app.side_notes_rendered_text != new_text
     ):
-        notes_view.document.update(new_text)
+        _show_markdown(app, "notes", new_text)
         app.side_notes_rendered_path = new_path
         app.side_notes_rendered_text = new_text
 
 
 def _refresh_notes_for_existing_path(
     app: Any,
-    notes_view: ReadmeMarkdownViewer,
     notes_path: Path,
     notes_create_btn: Button,
     notes_open_btn: Button,
@@ -171,13 +183,13 @@ def _refresh_notes_for_existing_path(
         notes_create_btn.display = False
         notes_open_btn.display = False
         _update_notes_view(
-            app, notes_view, _notes_case_mismatch_text(notes_path, actual_name), None
+            app, _notes_case_mismatch_text(notes_path, actual_name), None
         )
         return
     if not notes_exists:
         notes_create_btn.display = True
         notes_open_btn.display = False
-        _update_notes_view(app, notes_view, "# Notes\n\nNotes file not found.", None)
+        _update_notes_view(app, "# Notes\n\nNotes file not found.", None)
         return
     notes_create_btn.display = False
     notes_open_btn.display = True
@@ -186,12 +198,11 @@ def _refresh_notes_for_existing_path(
     except (OSError, UnicodeDecodeError) as exc:
         app._show_runtime_error("load notes markdown", exc)
         notes_text = "# Notes\n\nFailed to read notes markdown."
-    _update_notes_view(app, notes_view, notes_text, notes_path)
+    _update_notes_view(app, notes_text, notes_path)
 
 
 def _refresh_notes_tab(
     app: Any,
-    notes_view: ReadmeMarkdownViewer,
     notes_create_btn: Button,
     notes_open_btn: Button,
     *,
@@ -207,7 +218,7 @@ def _refresh_notes_tab(
         app.side_notes_source_path = None
         notes_create_btn.display = False
         notes_open_btn.display = False
-        _update_notes_view(app, notes_view, "# Notes\n\nNo focused project.", None)
+        _update_notes_view(app, "# Notes\n\nNo focused project.", None)
         return
     try:
         notes_path = app._resolve_notes_path_for_row(selected_notes)
@@ -215,14 +226,14 @@ def _refresh_notes_tab(
         app.side_notes_source_path = None
         app._set_runtime_status(f"notes path error: {exc}", level_warn, ttl_s=6.0)
         _update_notes_view(
-            app, notes_view, "# Notes\n\nNotes path is not configured correctly.", None
+            app, "# Notes\n\nNotes path is not configured correctly.", None
         )
         notes_create_btn.display = False
         notes_open_btn.display = False
         return
     app.side_notes_source_path = notes_path
     _refresh_notes_for_existing_path(
-        app, notes_view, notes_path, notes_create_btn, notes_open_btn
+        app, notes_path, notes_create_btn, notes_open_btn
     )
 
 
@@ -257,8 +268,6 @@ def _selected_tab_lines(
     app: Any,
     selected: ProjectRow,
     *,
-    readme_view: ReadmeMarkdownViewer,
-    notes_view: ReadmeMarkdownViewer,
     readme_create_btn: Button,
     readme_edit_btn: Button,
     notes_create_btn: Button,
@@ -274,11 +283,11 @@ def _selected_tab_lines(
         if needs_refresh:
             app._refresh_selected_details(log_success=False)
     if app.side_selected_tab == "readme":
-        _refresh_readme_tab(app, readme_view, readme_create_btn, readme_edit_btn)
+        _refresh_readme_tab(app, readme_create_btn, readme_edit_btn)
         return []
     if app.side_selected_tab == "notes":
         _refresh_notes_tab(
-            app, notes_view, notes_create_btn, notes_open_btn, level_warn=level_warn
+            app, notes_create_btn, notes_open_btn, level_warn=level_warn
         )
         return []
     if app.side_selected_tab == "git":
@@ -297,8 +306,6 @@ def _hide_all_side_buttons(*buttons: Button) -> None:
 
 def refresh_side(app: Any, *, base_dir: Path, color_accent_hex: str, level_warn: str) -> None:
     side = app.query_one("#side_body", Static)
-    readme_view = app.query_one("#side_readme", ReadmeMarkdownViewer)
-    notes_view = app.query_one("#side_notes", ReadmeMarkdownViewer)
     readme_create_btn = app.query_one("#side_readme_create", Button)
     readme_edit_btn = app.query_one("#side_readme_edit", Button)
     notes_create_btn = app.query_one("#side_notes_create", Button)
@@ -324,8 +331,6 @@ def refresh_side(app: Any, *, base_dir: Path, color_accent_hex: str, level_warn:
         lines = _selected_tab_lines(
             app,
             selected,
-            readme_view=readme_view,
-            notes_view=notes_view,
             readme_create_btn=readme_create_btn,
             readme_edit_btn=readme_edit_btn,
             notes_create_btn=notes_create_btn,

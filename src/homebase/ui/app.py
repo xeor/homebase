@@ -249,7 +249,7 @@ from .table import rows_view as textual_ui_rows_view
 from .table import tabs_state as textual_ui_tabs_state
 from .table import view_actions as textual_ui_view_actions
 from .table import view_state as textual_ui_view_state
-from .widgets import ReadmeMarkdownViewer, SafeDataTable
+from .widgets import SafeDataTable
 
 # Catch-all for "row construction may legitimately fail; skip the upsert"
 # call sites in BApp action handlers.
@@ -864,12 +864,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
                 with VerticalScroll(id="side_scroll"):
                     yield Static("", id="side_body")
                     with Vertical(id="side_readme_panel"):
-                        yield ReadmeMarkdownViewer(
-                            "",
-                            show_table_of_contents=False,
-                            open_links=False,
-                            id="side_readme",
-                        )
                         yield Button(
                             "Create README.md in $EDITOR",
                             id="side_readme_create",
@@ -878,12 +872,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
                             flat=True,
                         )
                     with Vertical(id="side_notes_panel"):
-                        yield ReadmeMarkdownViewer(
-                            "",
-                            show_table_of_contents=False,
-                            open_links=False,
-                            id="side_notes",
-                        )
                         yield Button(
                             "Create note",
                             id="side_notes_create",
@@ -968,9 +956,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             self.query_one("#side_scroll", VerticalScroll),
             self.query_one("#side_body", Static),
             self.query_one("#side_readme_panel", Vertical),
-            self.query_one("#side_readme", ReadmeMarkdownViewer),
             self.query_one("#side_notes_panel", Vertical),
-            self.query_one("#side_notes", ReadmeMarkdownViewer),
             self.query_one("#side_settings_general", Vertical),
             self.query_one("#side_settings_general_info", Static),
             self.query_one("#side_settings_table", DataTable),
