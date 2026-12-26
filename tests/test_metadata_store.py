@@ -152,14 +152,17 @@ def test_append_base_log_keeps_reserved_keys(tmp_path: Path) -> None:
         state.clear()
         state.update(data)
 
-    metadata_store.append_base_log(
-        tmp_path,
+    entry = metadata_store.base_event(
         "evt",
         {"_event": "bad", "ok": 1},
+        now_iso=lambda: "2025-01-01T00:00:00+00:00",
+    )
+    metadata_store.append_base_events(
+        tmp_path,
+        [entry],
         ensure_base_marker_fn=lambda _path: None,
         load_base_data_fn=load,
         save_base_data_fn=save,
-        now_iso=lambda: "2025-01-01T00:00:00+00:00",
     )
     events = state.get("log", {}).get("events", [])  # type: ignore[union-attr]
     assert isinstance(events, list)

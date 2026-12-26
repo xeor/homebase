@@ -10,6 +10,7 @@ from homebase.hooks.refresh import (
     dispatch_refresh_cli,
     dispatch_refresh_tui,
 )
+from homebase.metadata import api as metadata_api
 from homebase.metadata.api import load_base_data
 
 
@@ -150,6 +151,60 @@ def test_tui_dispatch_runs_refresh_and_records_events(tmp_path: Path) -> None:
     refresh_seen = next(e for e in events if isinstance(e, dict) and e.get("_event") == "refresh_seen")
     assert refresh_seen.get("tags") == ["py"]
     assert refresh_seen.get("mode") == "refresh"
+
+
+def test_tui_dispatch_writes_the_events_of_a_run_once_and_off_the_ui_thread(
+    tmp_path: Path, monkeypatch
+) -> None:
+    body = (
+        "def run(ctx):\n"
+        "    pass\n"
+        "def refresh(ctx):\n"
+        "    ctx.add_event(ctx.targets[0].path, 'one', {})\n"
+        "    ctx.add_event(ctx.targets[0].path, 'two', {})\n"
+    )
+    _write_hook(tmp_path, "tag_change", "busy", body)
+    project = tmp_path / "p1"
+    project.mkdir()
+    app = FakeApp(tmp_path, [_spec("busy")])
+    app.expected_stops = 1
+    on_ui = False
+    saves: list[bool] = []
+
+    def call_from_thread(fn, *args):
+        nonlocal on_ui
+        on_ui = True
+        fn(*args)
+        on_ui = False
+
+    save = metadata_api.save_base_data
+    monkeypatch.setattr(app, "call_from_thread", call_from_thread)
+    monkeypatch.setattr(
+        metadata_api, "save_base_data", lambda *args: (saves.append(on_ui), save(*args))
+    )
+    dispatch_refresh_tui(app, targets=[_target(project)], view="active")
+    assert app.done.wait(2.0)
+    assert saves == [False]
+    kinds = [event["_event"] for event in load_base_data(project)["log"]["events"]]
+    assert kinds == ["hook_refresh_started", "one", "two", "hook_refresh_done"]
+
+
+def test_tui_dispatch_finishes_when_the_project_is_gone(tmp_path: Path) -> None:
+    body = (
+        "import shutil\n"
+        "def run(ctx):\n"
+        "    pass\n"
+        "def refresh(ctx):\n"
+        "    shutil.rmtree(ctx.targets[0].path)\n"
+    )
+    _write_hook(tmp_path, "tag_change", "gone", body)
+    project = tmp_path / "p1"
+    project.mkdir()
+    app = FakeApp(tmp_path, [_spec("gone")])
+    app.expected_stops = 1
+    dispatch_refresh_tui(app, targets=[_target(project)], view="active")
+    assert app.done.wait(2.0)
+    assert any("hook events not saved for p1" in text for _level, text in app.logs)
 
 
 def test_tui_dispatch_hook_filter_restricts_specs(tmp_path: Path) -> None:

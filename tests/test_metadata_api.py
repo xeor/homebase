@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from pathlib import Path
 
 import pytest
@@ -135,3 +136,37 @@ def test_pinned_property_defs_check_the_config_once(
         os.utime(config, ns=(1, 1))
         assert metadata_api.property_defs_signature() == before
     assert metadata_api.property_defs_signature() == 1 != before
+
+
+def test_edits_from_several_threads_are_all_kept(tmp_path: Path) -> None:
+    errors: list[str] = []
+    ready = threading.Barrier(3)
+
+    def add_events(name: str) -> None:
+        ready.wait()
+        for idx in range(20):
+            metadata_api.append_base_log(tmp_path, f"{name}{idx}")
+
+    def read() -> None:
+        ready.wait()
+        for _ in range(200):
+            if metadata_api.load_base_data(tmp_path).get("wip") is not True:
+                errors.append("read a half written file")
+
+    metadata_api.save_base_wip(tmp_path, True)
+    threads = [
+        threading.Thread(target=add_events, args=("a",)),
+        threading.Thread(target=add_events, args=("b",)),
+        threading.Thread(target=read),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    log = metadata_api.load_base_data(tmp_path)["log"]
+    assert isinstance(log, dict)
+    assert sorted(item["_event"] for item in log["events"]) == sorted(
+        f"{name}{idx}" for name in "ab" for idx in range(20)
+    )
+    assert errors == []

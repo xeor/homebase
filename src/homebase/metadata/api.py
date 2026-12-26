@@ -188,23 +188,25 @@ def normalize_base_data(data: dict[str, object]) -> tuple[dict[str, object], lis
 
 
 def repair_base_metadata(path: Path) -> tuple[bool, str]:
-    return metadata_store.repair_base_metadata(
-        path,
-        base_marker_file=BASE_MARKER_FILE,
-        normalize_base_data_fn=normalize_base_data,
-        save_base_data_fn=save_base_data,
-        append_base_log_fn=append_base_log,
-    )
+    with metadata_store.edit_lock(path):
+        return metadata_store.repair_base_metadata(
+            path,
+            base_marker_file=BASE_MARKER_FILE,
+            normalize_base_data_fn=normalize_base_data,
+            save_base_data_fn=save_base_data,
+            append_base_log_fn=append_base_log,
+        )
 
 
 def normalize_base_metadata(path: Path) -> tuple[bool, str]:
-    return metadata_store.normalize_base_metadata(
-        path,
-        base_marker_file=BASE_MARKER_FILE,
-        normalize_base_data_fn=normalize_base_data,
-        save_base_data_fn=save_base_data,
-        append_base_log_fn=append_base_log,
-    )
+    with metadata_store.edit_lock(path):
+        return metadata_store.normalize_base_metadata(
+            path,
+            base_marker_file=BASE_MARKER_FILE,
+            normalize_base_data_fn=normalize_base_data,
+            save_base_data_fn=save_base_data,
+            append_base_log_fn=append_base_log,
+        )
 
 
 def rename_legacy_base_yaml(path: Path) -> tuple[bool, str]:
@@ -224,18 +226,35 @@ def open_meta_for_review(path: Path) -> tuple[bool, str]:
     )
 
 
-def append_base_log(
-    path: Path, event: str, payload: dict[str, object] | None = None
-) -> None:
-    metadata_store.append_base_log(
+def base_event(event: str, payload: dict[str, object] | None = None) -> dict[str, object]:
+    """A log entry with the current time, for ``append_base_events``."""
+    return metadata_store.base_event(event, payload, now_iso=_archive_now_iso)
+
+
+def append_base_events(path: Path, entries: list[dict[str, object]]) -> None:
+    metadata_store.append_base_events(
         path,
-        event,
-        payload,
+        entries,
         ensure_base_marker_fn=ensure_base_marker,
         load_base_data_fn=load_base_data,
         save_base_data_fn=save_base_data,
-        now_iso=_archive_now_iso,
     )
+
+
+def append_base_log(
+    path: Path, event: str, payload: dict[str, object] | None = None
+) -> None:
+    append_base_events(path, [base_event(event, payload)])
+
+
+@contextmanager
+def _edited_base_data(path: Path) -> Iterator[dict[str, object]]:
+    """The project's metadata to change in the block, saved at its end."""
+    with metadata_store.edit_lock(path):
+        ensure_base_marker(path)
+        data = load_base_data(path)
+        yield data
+        save_base_data(path, data)
 
 
 def detect_properties(path: Path, *, archived: bool = False) -> list[str]:
@@ -378,35 +397,29 @@ def property_display_lines(keys: list[str]) -> list[str]:
 
 
 def save_base_tags(_base_dir: Path, path: Path, new_tags: list[str]) -> None:
-    ensure_base_marker(path)
-    data = load_base_data(path)
-    tags = sorted({t.strip() for t in new_tags if t.strip()})
-    if tags:
-        data["tags"] = tags
-    else:
-        data.pop("tags", None)
-    save_base_data(path, data)
+    with _edited_base_data(path) as data:
+        tags = sorted({t.strip() for t in new_tags if t.strip()})
+        if tags:
+            data["tags"] = tags
+        else:
+            data.pop("tags", None)
 
 
 def save_base_description(path: Path, description: str) -> None:
-    ensure_base_marker(path)
-    data = load_base_data(path)
-    desc = description.strip()
-    if desc:
-        data["description"] = desc
-    else:
-        data.pop("description", None)
-    save_base_data(path, data)
+    with _edited_base_data(path) as data:
+        desc = description.strip()
+        if desc:
+            data["description"] = desc
+        else:
+            data.pop("description", None)
 
 
 def save_base_wip(path: Path, wip: bool) -> None:
-    ensure_base_marker(path)
-    data = load_base_data(path)
-    if wip:
-        data["wip"] = True
-    else:
-        data.pop("wip", None)
-    save_base_data(path, data)
+    with _edited_base_data(path) as data:
+        if wip:
+            data["wip"] = True
+        else:
+            data.pop("wip", None)
 
 
 def save_base_worktree(
@@ -434,10 +447,8 @@ def save_base_worktree(
         if not gitdir_value:
             raise ValueError("worktree.gitdir_id must be non-empty when provided")
         block["gitdir_id"] = gitdir_value
-    ensure_base_marker(path)
-    data = load_base_data(path)
-    data["worktree"] = block
-    save_base_data(path, data)
+    with _edited_base_data(path) as data:
+        data["worktree"] = block
 
 
 def load_base_worktree(path: Path) -> dict[str, str] | None:
@@ -456,11 +467,11 @@ def load_base_worktree(path: Path) -> dict[str, str] | None:
 
 
 def clear_base_worktree(path: Path) -> None:
-    ensure_base_marker(path)
-    data = load_base_data(path)
-    if data.pop("worktree", None) is None:
-        return
-    save_base_data(path, data)
+    with metadata_store.edit_lock(path):
+        ensure_base_marker(path)
+        data = load_base_data(path)
+        if data.pop("worktree", None) is not None:
+            save_base_data(path, data)
 
 
 def load_base_repo_dir(path: Path) -> str:
@@ -494,7 +505,5 @@ def save_base_repo_dir(path: Path, repo_dir: str) -> None:
         raise ValueError("repo_dir must be non-empty")
     if Path(value).is_absolute():
         raise ValueError("repo_dir must be relative")
-    ensure_base_marker(path)
-    data = load_base_data(path)
-    data["repo_dir"] = value
-    save_base_data(path, data)
+    with _edited_base_data(path) as data:
+        data["repo_dir"] = value

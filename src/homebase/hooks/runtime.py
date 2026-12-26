@@ -19,6 +19,7 @@ from ..core.utils import HOOK_RUN_ERRORS
 from ..core.version import get_version
 from ..metadata.api import append_base_log
 from .api import HookContext
+from .events import EventBuffer
 from .loader import resolve_hook_module
 
 _PRE_MUTATION_ALLOWLIST: dict[str, frozenset[str]] = {
@@ -113,7 +114,7 @@ def _run_pre_chain(
             )
 
             def _add_event(path: Path, kind: str, payload: dict[str, object]) -> None:
-                app.call_from_thread(append_base_log, path, kind, payload)
+                append_base_log(path, kind, payload)
 
             def _notify(text: str, level: str = "info") -> None:
                 _tui_notify(app, text, level)
@@ -568,8 +569,7 @@ def _run_post_chain(
         def _status_update_on_main(text: str, level: str = "info") -> None:
             _tui_status_update(app, text, level)
 
-        def _add_event_on_main(path: Path, kind: str, payload: dict[str, object]) -> None:
-            app.call_from_thread(append_base_log, path, kind, payload)
+        events = EventBuffer(app)
 
         def _ask_noop(*_args: object, **_kwargs: object) -> str | None:
             return None
@@ -610,7 +610,7 @@ def _run_post_chain(
             change=dict(change),
             runtime=runtime,
             hook=info,
-            add_event=_add_event_on_main,
+            add_event=events.add,
             notify=_notify_on_main,
             status_update=_status_update_on_main,
             log=_log_on_main,
@@ -618,11 +618,12 @@ def _run_post_chain(
         )
 
         if len(targets) == 1:
-            _add_event_on_main(
+            events.add(
                 targets[0].path,
                 "hook_started",
                 {"hook": spec.name, "timing": "post", "event": event},
             )
+            events.flush()
         else:
             _status_update_on_main(f"hook {spec_id} running on {len(targets)} target(s)", "info")
         app.call_from_thread(app._busy_start, f"hook: {spec_id}")
@@ -654,7 +655,7 @@ def _run_post_chain(
             ended = time.time()
             duration = max(0.0, ended - started_ts)
             if len(targets) == 1:
-                _add_event_on_main(
+                events.add(
                     targets[0].path,
                     "hook_done",
                     {
@@ -671,6 +672,7 @@ def _run_post_chain(
                     f"hook {spec_id} done in {duration:.1f}s ({status})",
                     "warn" if hook_error else "info",
                 )
+            events.flush()
             app.call_from_thread(app._busy_stop)
             app.hook_running.pop(spec_id, None)
             records = app.hook_recent.setdefault(("post", event), [])

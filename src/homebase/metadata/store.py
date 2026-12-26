@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any, Callable
 
@@ -12,6 +13,15 @@ from ..core.yaml_io import yaml_safe_dump, yaml_safe_load
 
 _BASE_DATA_CACHE: dict[Path, tuple[int, dict[str, object]]] = {}
 _BASE_DATA_CACHE_MAX = 8192
+_EDIT_LOCKS: dict[Path, threading.RLock] = {}
+# Held while a file is written, so that a reader never sees half of it.
+_FILE_LOCK = threading.Lock()
+
+
+def edit_lock(path: Path) -> threading.RLock:
+    """Hold this from reading a project's metadata until the changed data is
+    saved. Hooks write from their own threads."""
+    return _EDIT_LOCKS.setdefault(path, threading.RLock())
 
 
 def _copy_data(value: Any) -> Any:
@@ -69,7 +79,10 @@ def read_base_data(
     if cached is not None and cached[0] == st_mtime_ns:
         return cached[1]
     try:
-        raw = yaml_safe_load(meta_file.read_text())
+        with _FILE_LOCK:
+            st_mtime_ns = meta_file.stat().st_mtime_ns
+            text = meta_file.read_text()
+        raw = yaml_safe_load(text)
     except (OSError, yaml.YAMLError):
         _BASE_DATA_CACHE.pop(meta_file, None)
         return {}
@@ -91,7 +104,7 @@ def save_base_data(
         return
     meta_file = path / base_marker_file
     text = yaml_safe_dump(data) if data else "\n"
-    with meta_file.open("w") as handle:
+    with _FILE_LOCK, meta_file.open("w") as handle:
         handle.write(text)
         handle.flush()
         mtime_ns = os.fstat(handle.fileno()).st_mtime_ns
@@ -112,35 +125,36 @@ def ensure_base_marker(
     marker.write_text("\n")
 
 
-def append_base_log(
+def base_event(
+    event: str, payload: dict[str, object] | None, *, now_iso: Callable[[], str]
+) -> dict[str, object]:
+    entry: dict[str, object] = {"_event": event, "_ts": now_iso()}
+    for key, value in (payload or {}).items():
+        if key not in {"_event", "_ts"}:
+            entry[key] = value
+    return entry
+
+
+def append_base_events(
     path: Path,
-    event: str,
-    payload: dict[str, object] | None = None,
+    entries: list[dict[str, object]],
     *,
     ensure_base_marker_fn: Callable[[Path], None],
     load_base_data_fn: Callable[[Path], dict[str, object]],
     save_base_data_fn: Callable[[Path, dict[str, object]], None],
-    now_iso: Callable[[], str],
 ) -> None:
-    ensure_base_marker_fn(path)
-    data = load_base_data_fn(path)
-    log_val = data.get("log", {})
-    if not isinstance(log_val, dict):
-        log_val = {}
-    events = log_val.get("events", [])
-    if not isinstance(events, list):
-        events = []
-
-    entry: dict[str, object] = {"_event": event, "_ts": now_iso()}
-    if payload:
-        for key, value in payload.items():
-            if key in {"_event", "_ts"}:
-                continue
-            entry[key] = value
-    events.append(entry)
-    log_val["events"] = events[-500:]
-    data["log"] = log_val
-    save_base_data_fn(path, data)
+    with edit_lock(path):
+        ensure_base_marker_fn(path)
+        data = load_base_data_fn(path)
+        log_val = data.get("log", {})
+        if not isinstance(log_val, dict):
+            log_val = {}
+        events = log_val.get("events", [])
+        if not isinstance(events, list):
+            events = []
+        log_val["events"] = [*events, *entries][-500:]
+        data["log"] = log_val
+        save_base_data_fn(path, data)
 
 
 def repair_base_metadata(

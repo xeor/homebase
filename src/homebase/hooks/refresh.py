@@ -17,6 +17,7 @@ from ..core.utils import HOOK_RUN_ERRORS
 from ..core.version import get_version
 from ..metadata.api import append_base_log
 from .api import HookContext
+from .events import EventBuffer
 from .loader import resolve_hook_module
 from .runtime import _tui_notify, _tui_status_update
 
@@ -235,22 +236,20 @@ def _run_refresh_one_tui(
     def _status_update_on_main(text: str, level: str = "info") -> None:
         _tui_status_update(app, text, level)
 
-    def _add_event_on_main(path: Path, kind: str, payload: dict[str, object]) -> None:
-        app.call_from_thread(append_base_log, path, kind, payload)
-
+    events = EventBuffer(app)
     context = _build_context(
         spec=spec,
         target=target,
         base_dir=Path(app.base_dir),
         view=view,
         invoker="tui",
-        add_event=_add_event_on_main,
+        add_event=events.add,
         notify=_notify_on_main,
         status_update=_status_update_on_main,
         log=_log_on_main,
     )
 
-    _add_event_on_main(
+    events.add(
         target.path,
         "hook_refresh_started",
         {"hook": spec.name, "event": spec.event, "source": source},
@@ -275,7 +274,7 @@ def _run_refresh_one_tui(
         app.call_from_thread(app._show_runtime_error, f"hook {spec.name} (refresh)", exc, tb_tail)
     finally:
         duration = max(0.0, time.time() - started_ts)
-        _add_event_on_main(
+        events.add(
             target.path,
             "hook_refresh_done",
             {
@@ -286,6 +285,7 @@ def _run_refresh_one_tui(
                 "source": source,
             },
         )
+        events.flush()
         app.call_from_thread(app._busy_stop)
         app.hook_running.pop(spec_id, None)
 
