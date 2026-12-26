@@ -310,7 +310,7 @@ def _enforce_worktree_pack_preflight(src: Path) -> None:
     if missing:
         raise ValueError(
             f"cannot pack worktree {src.name}: incomplete worktree block "
-            f"(missing {', '.join(missing)}). Run 'b fix-worktrees --apply' first."
+            f"(missing {', '.join(missing)}). Add them under `worktree:` in .base.yaml first."
         )
     print(
         f"warning: packed worktree {src.name} is only restorable next to its "
@@ -337,7 +337,7 @@ def _warn_if_stale_worktree(unpacked: Path) -> None:
         return
     print(
         f"warning: unpacked worktree {unpacked.name} has a stale gitdir pointer "
-        f"({target}). Run 'b fix-worktrees --apply' to repair.",
+        f"({target}). Restore it, then run 'b fix-worktrees --apply'.",
         file=sys.stderr,
     )
 

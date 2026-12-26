@@ -444,7 +444,7 @@ def _fix_archive_entry(
 ) -> str:
     """Returns one of: 'ok' | 'changed' | 'skipped' | 'failed'."""
     if FIX_ARCHIVE_ENTRY not in include:
-        _print_skip("archive-entry fixer disabled (--no-archive-entry)")
+        _print_skip("archive-entry fixer not selected")
         return "skipped"
 
     detection, trace = _run_detection(
@@ -522,7 +522,7 @@ def _fix_active_project(
         )
         outcome = _combine_outcomes(outcome, result)
     else:
-        _print_skip("marker fixer disabled (--no-marker)")
+        _print_skip("marker fixer not selected")
     if FIX_REPO_DIR in include:
         result = _apply_repo_dir_fix(
             target,
@@ -533,7 +533,7 @@ def _fix_active_project(
         )
         outcome = _combine_outcomes(outcome, result)
     else:
-        _print_skip("repo-dir fixer disabled (--no-repo-dir)")
+        _print_skip("repo-dir fixer not selected")
     return outcome
 
 

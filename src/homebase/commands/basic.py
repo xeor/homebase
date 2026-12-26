@@ -342,8 +342,6 @@ def cmd_recent(
 def _resolve_project_target(
     base_dir: Path,
     name: str,
-    *,
-    archive_dir_name: str,
 ) -> tuple[Path | None, int]:
     target_name = (name or "").strip()
     if not target_name:
@@ -353,7 +351,7 @@ def _resolve_project_target(
     try:
         rel = candidate.relative_to(base_resolved)
     except ValueError:
-        print(f"refusing to cd outside base: {candidate}", file=sys.stderr)
+        print(f"not under base: {candidate}", file=sys.stderr)
         return None, 2
     parts = rel.parts
     if not parts:
@@ -365,13 +363,7 @@ def _resolve_project_target(
     # ``b cd _archive`` doesn't silently land in the archive root.
     if first.startswith("_") or first.startswith("."):
         print(
-            f"refusing to cd into a reserved/hidden dir: {first}",
-            file=sys.stderr,
-        )
-        return None, 2
-    if first == archive_dir_name:
-        print(
-            f"refusing to cd into the archive (use `b archive ls`): {first}",
+            f"reserved or hidden folder, not a project: {first}",
             file=sys.stderr,
         )
         return None, 2
@@ -385,7 +377,6 @@ def cmd_cd(
     base_dir: Path,
     name: str,
     *,
-    archive_dir_name: str,
     open_shell_in_dir: Callable[[Path], int],
 ) -> int:
     """Spawn a shell in ``<base>/<name>``. Works from anywhere, so the
@@ -397,7 +388,6 @@ def cmd_cd(
     candidate, rc = _resolve_project_target(
         base_dir,
         name,
-        archive_dir_name=archive_dir_name,
     )
     if candidate is None:
         return rc
@@ -408,13 +398,11 @@ def cmd_open(
     base_dir: Path,
     name: str,
     *,
-    archive_dir_name: str,
     open_with_mode: Callable[[Path, Path], int],
 ) -> int:
     candidate, rc = _resolve_project_target(
         base_dir,
         name,
-        archive_dir_name=archive_dir_name,
     )
     if candidate is None:
         return rc

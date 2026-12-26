@@ -17,65 +17,6 @@ from ..core.models import ProjectRow
 from . import basic as commands_basic
 
 
-def print_help() -> None:
-    print("b subcommands:")
-    print("  global options: [--base-folder <path>] [--filter <name|expr>]")
-    items = [
-        ("b [--filter=<name|expr>]", "open Textual project overview"),
-        ("b new", "interactive new project wizard"),
-        ("b help", "show help"),
-        (
-            "b ls [filter] [-l] [--git] [--archived]",
-            "list projects (cache-backed; same filter syntax as the TUI)",
-        ),
-        ("b recent", "projects sorted by last git commit"),
-        (
-            "b benchmark run [--comment TEXT] [--keep-basefolder]",
-            "run synthetic performance benchmark",
-        ),
-        (
-            "b benchmark results [--ignore-featureset set1,set2,...]",
-            "show benchmark history table + trend",
-        ),
-        (
-            "b test [--comment TEXT] [--keep-basefolder] | b test regression",
-            "run performance or regression test suite",
-        ),
-        ("b setup [--dry-run]", "validate environment + propose one-by-one fixes"),
-        ("b cache warm", "pre-warm uv cache for textual/yaml"),
-        ("b tags sync-_tags [--debug]", "rebuild _tags symlink index (verbose)"),
-        (
-            "b utils opt-in-nested-discovery",
-            "inspect nested .base.yaml in subfolders and enable nested discovery",
-        ),
-        ("b tmux load [dir]", "load .tmuxp.yaml into tmux"),
-        ("b tmux save [dir]", "save current tmux window to .tmuxp.yaml"),
-        ("b herdr load [dir]", "load the project's saved herdr layout into this space"),
-        ("b herdr save", "save this herdr space to .base-state/herdr-layout.json"),
-        ("b archive mv [path]", "archive directory"),
-        ("b archive ls [path]", "list matching archives"),
-        ("b archive undo [path]", "restore most recent archive by target path"),
-        ("b archive restore <archived-path>", "restore exact archived entry"),
-        ("b rm [--force-outside-base] [path]", "delete directory recursively"),
-        (
-            "b migrate [--archive] <path> [path ...]",
-            "move directories into ~/base or _archive",
-        ),
-        (
-            "b fix [--all] [paths…]",
-            "repair: add missing markers, normalize archive entries, "
-            "relocate to <year>/ subdirs",
-        ),
-        ("b a [path]", "alias for b archive mv [path]"),
-        (
-            "b example generate --path <dir> [--count N] [--seed N]",
-            "generate a demo base folder with random data (screenshots/testing)",
-        ),
-    ]
-    for cmd, desc in items:
-        print(f"  {cmd:34} {desc}")
-
-
 def _prompt_readline(
     prompt: str,
     default: str | None = None,
@@ -261,25 +202,21 @@ def cmd_recent(base_dir: Path) -> int:
 
 
 def cmd_cd(base_dir: Path, name: str) -> int:
-    from ..core.constants import ARCHIVE_DIR_NAME
     from ..tmux.flow import open_shell_in_dir
 
     return commands_basic.cmd_cd(
         base_dir,
         name,
-        archive_dir_name=ARCHIVE_DIR_NAME,
         open_shell_in_dir=open_shell_in_dir,
     )
 
 
 def cmd_open(base_dir: Path, name: str) -> int:
-    from ..core.constants import ARCHIVE_DIR_NAME
     from .open_target import open_with_mode
 
     return commands_basic.cmd_open(
         base_dir,
         name,
-        archive_dir_name=ARCHIVE_DIR_NAME,
         open_with_mode=open_with_mode,
     )
 

@@ -291,7 +291,7 @@ def _handle_valid_subfolder_markers(
     prompt_yes_no: Callable[[str, bool], bool],
     set_nested_discovery_enabled: Callable[[Path, bool], None],
 ) -> None:
-    print(f"valid subfolder markers found: {valid_count}")
+    print(f"valid subfolder markers found among active projects: {valid_count}")
     if not nested_enabled:
         print(
             "nested discovery is currently disabled, so these markers are "
@@ -317,7 +317,7 @@ def _handle_no_subfolder_markers(
     prompt_yes_no: Callable[[str, bool], bool],
     set_nested_discovery_enabled: Callable[[Path, bool], None],
 ) -> None:
-    print("no valid subfolder markers found.")
+    print("no valid subfolder markers found among active projects.")
     if nested_enabled:
         _maybe_toggle_nested_setting(
             base_dir,

@@ -215,7 +215,7 @@ def cmd_cache_warm() -> int:
         import textual  # noqa: F401
         import yaml  # noqa: F401
 
-        print("uv cache warm: textual + pyyaml ready")
+        print("textual + pyyaml ready")
         return 0
     except ImportError as exc:
         print(f"cache warm failed: {exc}", file=sys.stderr)
@@ -912,7 +912,7 @@ def _macos_fast_focus_check(ctx: SetupContext) -> SetupCheck:
             id="macos_fast_focus",
             name="macOS fast-focus backend",
             status=STATUS_SKIP,
-            detail="darwin only; osascript fallback is used on this platform",
+            detail="macOS only; not used on this platform",
         )
     if ctx.macos_fast_focus_installed:
         return SetupCheck(
@@ -1092,7 +1092,7 @@ def _homebase_dir_fix(ctx: SetupContext) -> SetupFix:
     return SetupFix(
         id="homebase_dir",
         title=f"homebase state directory ({ctx.homebase_dir})",
-        description="Holds the cache database, global config, and per-run report.",
+        description="Holds the cache, config, UI state, custom hooks and reports.",
         currently_present=hb_present,
         currently_correct=hb_present,
         required=True,
@@ -1106,7 +1106,7 @@ def _homebase_dir_fix(ctx: SetupContext) -> SetupFix:
         ),
         preview_remove=(
             f"current: {ctx.homebase_dir} (present)",
-            f"removing wipes cache.sqlite3 and {ctx.config_path}",
+            f"removes the whole folder, including {ctx.config_path}, UI state and custom hooks",
         ),
         current_state_text=(
             f"present: {ctx.homebase_dir}"
@@ -1241,7 +1241,7 @@ def _gitignore_fix(ctx: SetupContext) -> SetupFix:
     return SetupFix(
         id="gitignore_cache",
         title="`.homebase/.gitignore` ignores cache.sqlite3",
-        description="Keeps the cache database out of VCS status.",
+        description="Keeps the cache database out of VCS status (not its -wal/-shm files).",
         currently_present=gi_present,
         currently_correct=gi_correct,
         required=False,
@@ -2054,7 +2054,7 @@ def cmd_setup(
     if not json_output:
         print("setup: homebase")
         if dry_run:
-            print("mode: dry-run (no files will be modified)")
+            print("mode: dry-run (only setup-report.json is written)")
         print(f"base dir: {base_dir}")
         print("change base dir: --base-folder <path> or BASE_FOLDER=<path>")
         print("")
@@ -2136,7 +2136,7 @@ def cmd_setup(
         print("")
         print("next steps:")
         print(f"- optional config: create/edit {ctx.config_path}")
-        print("- docs: README.md (Technical State Files + Kitchen Sink Config)")
+        print("- docs: README.md (Runtime Files), docs/kitchen-sink-config.md")
         print("- run: b ls")
 
     _persist_report(final_ctx.homebase_dir, payload)

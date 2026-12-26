@@ -10,9 +10,7 @@ def cmd_help_actions(
     source_filter: str = "",
     bound_filter: str = "",
     view_filter: str = "",
-    show_defaults: bool = False,
 ) -> int:
-    _ = show_defaults
     fav_map: dict[str, list[str]] = {}
     key_map: dict[str, list[str]] = {}
     for idx, fav in enumerate(favorites, start=1):

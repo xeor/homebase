@@ -22,14 +22,6 @@ def _clear_global() -> None:
     SAVED_FILTER_QUERIES.clear()
 
 
-def test_print_help_outputs_subcommand_list(capsys) -> None:
-    commands_setup.print_help()
-    out = capsys.readouterr().out
-    assert "b subcommands:" in out
-    assert "b new" in out
-    assert "b ls" in out
-
-
 def test_cmd_utils_unknown_subcommand_reports_error(
     capsys, tmp_path: Path
 ) -> None:

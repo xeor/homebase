@@ -264,10 +264,11 @@ def open_shell_in_dir(path: Path) -> int:
 
     if not os.environ.get("HOMEBASE_QUIET_FALLBACK"):
         shell_name = Path(os.environ.get("SHELL", "/bin/sh")).name
+        manual = f" (or `b shell-init {shell_name}`)" if shell_name in {"bash", "zsh", "fish"} else ""
         print(
             f"[homebase] tip: install the shell wrapper so the parent\n"
             f"           shell can cd instead of opening a sub-shell.\n"
-            f"           Run `b setup` (or `b shell-init {shell_name}`).\n"
+            f"           Run `b setup`{manual}.\n"
             f"           Falling back to sub-shell.",
             file=sys.stderr,
         )

@@ -576,7 +576,6 @@ def main(argv: list[str]) -> int:
                         source_filter=str(getattr(namespace, "source", "")).strip(),
                         bound_filter=str(getattr(namespace, "bound", "")).strip(),
                         view_filter=str(getattr(namespace, "view", "")).strip(),
-                        show_defaults=bool(getattr(namespace, "show_defaults", False)),
                     ),
                     "hotkeys": lambda: cmd_help_hotkeys_render(
                         favorites=list(runtime_cfg.favorites),
@@ -679,31 +678,6 @@ def main(argv: list[str]) -> int:
 
     logger.debug("cli done command={} rc={}", getattr(ns, "command", None), rc)
 
-    if rc == 1 and ns.command not in {
-        None,
-        "cache",
-        "daemon",
-        "tags",
-        "archive",
-        "tmux",
-        "herdr",
-        "benchmark",
-        "test",
-        "example",
-        "help",
-        "status",
-        "new",
-        "n",
-        "recent",
-        "setup",
-        "utils",
-        "a",
-        "rm",
-        "fix",
-        "fix-worktrees",
-        "health",
-    }:
-        print("unknown command", file=sys.stderr)
     return rc
 
 

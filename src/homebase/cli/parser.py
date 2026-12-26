@@ -61,7 +61,8 @@ def _build_new_parser(sub) -> None:
         help="create a project from name/path/url",
         description=(
             "Create a new project under base. Input can be a bare name, local path,\n"
-            "or remote URL. Source is auto-detected unless you force one with flags."
+            "or remote URL. Source is auto-detected unless you force one with flags.\n"
+            "Inside a git project under base, a bare name creates a worktree of it."
         ),
     )
     _add_new_arguments(p_new)
@@ -120,7 +121,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
     )
 
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("version", help="show homebase version and commit")
+    sub.add_parser("version", help="show homebase version")
     p_help = sub.add_parser(
         "help",
         help="show help for a topic (`b help topics` lists available topics)",
@@ -130,8 +131,6 @@ def build_cli_parser() -> argparse.ArgumentParser:
     p_help.add_argument("--source", choices=["builtin", "config", "overridden"], default="")
     p_help.add_argument("--bound", choices=["bound", "unbound"], default="")
     p_help.add_argument("--view", choices=["active", "archive"], default="")
-    p_help.add_argument("--show-defaults", action="store_true")
-    # `b ls` — fast cache-backed listing. Replaces `b status`.
     p_ls = sub.add_parser(
         "ls",
         help="list projects (cache-backed; takes the same filter syntax as the TUI)",
@@ -165,7 +164,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
     p_ls.add_argument(
         "--active",
         action="store_true",
-        help="include the ACTIVE column (last opened in TUI)",
+        help="include the ACTIVE column (last opened in the TUI or Raycast)",
     )
     p_ls.add_argument(
         "--wip",
@@ -250,9 +249,9 @@ def build_cli_parser() -> argparse.ArgumentParser:
     # filtered in dispatch); older installs that don't have ``--``
     # still work thanks to REMAINDER swallowing everything.
     p_internal_complete.add_argument("words", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
-    sub.add_parser("recent", help="list projects sorted by latest commit")
+    sub.add_parser("recent", help="list the 20 projects with the latest commits")
     p_setup = sub.add_parser("setup", help="check and install recommended shell/tool setup")
-    p_setup.add_argument("--dry-run", action="store_true", help="print proposed changes without writing")
+    p_setup.add_argument("--dry-run", action="store_true", help="show changes without applying them (still writes setup-report.json)")
     p_setup.add_argument("--json", dest="json_output", action="store_true", help="emit machine-readable report")
 
     p_daemon = sub.add_parser(
@@ -266,7 +265,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
 
     p_cache = sub.add_parser("cache", help="cache maintenance commands")
     cache_sub = p_cache.add_subparsers(dest="cache_subcommand", required=True)
-    cache_sub.add_parser("warm", help="pre-warm runtime/import cache")
+    cache_sub.add_parser("warm", help="check that textual and pyyaml can be imported")
 
     p_tags = sub.add_parser("tags", help="tag index and listing commands")
     tags_sub = p_tags.add_subparsers(dest="tags_subcommand", required=True)
@@ -284,17 +283,17 @@ def build_cli_parser() -> argparse.ArgumentParser:
         help="re-run post-hook refresh logic without firing the underlying event",
     )
     p_hooks_refresh.add_argument("--all", dest="all_projects", action="store_true", help="refresh all projects")
-    p_hooks_refresh.add_argument("--project", dest="projects", action="append", default=[], help="project path/name filter (repeatable)")
+    p_hooks_refresh.add_argument("--project", dest="projects", action="append", default=[], help="project path, relative to the current folder (repeatable)")
     p_hooks_refresh.add_argument("--tag", dest="tags", action="append", default=[], help="only projects containing tag (repeatable)")
     p_hooks_refresh.add_argument("--filter", dest="filter_expr", default="", help="filter expression")
     p_hooks_refresh.add_argument("--hook", dest="hook_filter", action="append", default=[], help="hook name filter (repeatable)")
     p_hooks_refresh.add_argument("--event", dest="event_filter", action="append", default=[], help="event filter (repeatable)")
-    p_hooks_refresh.add_argument("--archived", action="store_true", help="include archived view")
-    p_hooks_refresh.add_argument("--dry-run", dest="dry_run", action="store_true", help="show what would run")
+    p_hooks_refresh.add_argument("--archived", action="store_true", help="refresh archived projects instead of active ones")
+    p_hooks_refresh.add_argument("--dry-run", dest="dry_run", action="store_true", help="run hooks with dry_run set; only hooks that support it change nothing")
 
     p_utils = sub.add_parser("utils", help="utility and migration helpers")
     utils_sub = p_utils.add_subparsers(dest="utils_subcommand", required=True)
-    utils_sub.add_parser("opt-in-nested-discovery", help="enable nested project discovery if safe")
+    utils_sub.add_parser("opt-in-nested-discovery", help="scan for nested .base.yaml files, then offer to turn nested discovery on or off")
 
     p_a = sub.add_parser("a", help="archive path (alias for `b archive mv`)")
     p_a.add_argument(
@@ -312,7 +311,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
 
     p_cd = sub.add_parser(
         "cd",
-        help="open a shell in a project under base (tab-completes names)",
+        help="go to a project under base (tab-completes names)",
     )
     p_cd.add_argument(
         "name",
@@ -344,12 +343,12 @@ def build_cli_parser() -> argparse.ArgumentParser:
         "integration",
         help="machine interfaces for optional companion tools",
     )
-    integration_sub = p_integration.add_subparsers(dest="integration_subcommand")
+    integration_sub = p_integration.add_subparsers(dest="integration_subcommand", required=True)
     p_raycast = integration_sub.add_parser(
         "raycast",
         help="machine interface for the Raycast extension",
     )
-    raycast_sub = p_raycast.add_subparsers(dest="raycast_subcommand")
+    raycast_sub = p_raycast.add_subparsers(dest="raycast_subcommand", required=True)
     p_raycast_actions = raycast_sub.add_parser(
         "actions",
         help="emit Raycast-supported actions for a project as JSON",
@@ -425,12 +424,13 @@ def build_cli_parser() -> argparse.ArgumentParser:
             "\n"
             "Available fixers (all run by default; each is contextual):\n"
             "  marker         create missing .base.yaml in active projects\n"
+            "  repo-dir       write repo_dir to .base.yaml when .git is in . or repo/\n"
             "  archive-entry  for items under _archive, ensure canonical\n"
             "                 YYYY-MM-DD_<name> form and move into the right\n"
-            "                 year subdir. Date is detected from the name\n"
-            "                 (also accepting space/hyphen/dot separators and\n"
-            "                 normalising 00→01 segments), from an embedded\n"
-            "                 YYYY-MM-DD, or from the newest file mtime;\n"
+            "                 year subdir. Date is detected from the last git\n"
+            "                 commit, else the name (also accepting space,\n"
+            "                 hyphen and dot separators, normalising 00→01\n"
+            "                 segments), else the newest file mtime;\n"
             "                 falls back to a prompt (default: today,\n"
             "                 YYYY-MM-DD). Handles dirs and .tgz files.\n"
             "\n"
@@ -519,7 +519,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
         "--yes", "-y",
         dest="yes",
         action="store_true",
-        help="skip confirmation prompts",
+        help="skip confirmation prompts (with `mv`, put it after `mv`)",
     )
     archive_sub = p_archive.add_subparsers(dest="archive_subcommand")
     p_archive_mv = archive_sub.add_parser(
@@ -550,8 +550,8 @@ def build_cli_parser() -> argparse.ArgumentParser:
     p_tmux_load.add_argument("dir", nargs="?", default=".", help="project directory (default: cwd)")
     p_tmux_save = tmux_sub.add_parser("save", help="save current tmux window as .tmuxp.yaml")
     p_tmux_save.add_argument("dir", nargs="?", default=".", help="project directory (default: cwd)")
-    p_tmux_save.add_argument("--output", default="", help="write profile to explicit file path")
-    p_tmux_save.add_argument("--stdout", action="store_true", help="print profile to stdout")
+    p_tmux_save.add_argument("--output", default="", help="where to write: folder or file (default: the project of the panes)")
+    p_tmux_save.add_argument("--stdout", action="store_true", help="also print the profile to stdout")
     p_tmux_save.add_argument("--debug", action="store_true", help="include debug diagnostics")
     p_tmux_save.add_argument("--pane-id", default="", help="tmux pane id hint")
     p_tmux_save.add_argument("--session-id", default="", help="tmux session id hint")
@@ -580,7 +580,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
     bench_sub = p_bench.add_subparsers(dest="benchmark_subcommand", required=True)
     p_bench_run = bench_sub.add_parser("run", help="run benchmark suite and store result")
     p_bench_run.add_argument("--comment", default="", help="optional run annotation")
-    p_bench_run.add_argument("--keep-basefolder", action="store_true", help="reuse existing base fixture")
+    p_bench_run.add_argument("--keep-basefolder", action="store_true", help="keep the temp base folder afterwards")
     p_bench_results = bench_sub.add_parser("results", help="show benchmark history")
     p_bench_results.add_argument("--ignore-featureset", action="append", default=[], help="ignore feature set id(s); repeat or comma-separate")
 
@@ -615,7 +615,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
 
     p_test = sub.add_parser("test", help="run test/regression harness")
     p_test.add_argument("--comment", default="", help="optional run annotation")
-    p_test.add_argument("--keep-basefolder", action="store_true", help="reuse existing base fixture")
+    p_test.add_argument("--keep-basefolder", action="store_true", help="keep the temp base folder afterwards")
     test_sub = p_test.add_subparsers(dest="test_subcommand")
     p_test_reg = test_sub.add_parser("regression", help="run regression cases")
     p_test_reg.add_argument("--list", action="store_true", help="list available regression cases")
