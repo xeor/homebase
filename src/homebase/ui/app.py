@@ -2000,7 +2000,9 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
                 self._busy_stop()
         for wt in worktrees:
             try:
-                new_row = project_row(wt, archived=False)
+                hit = self._find_row(wt)
+                known = hit[0][hit[1]] if hit is not None else None
+                new_row = project_row(wt, archived=False, keep_size_of=known)
                 self._upsert_row_local(new_row)
             except _ROW_BUILD_ERRORS:
                 pass
@@ -2870,7 +2872,9 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             project_row=project_row,
         )
 
-    def _build_archived_row_from_entry(self, path: Path) -> ProjectRow:
+    def _build_archived_row_from_entry(
+        self, path: Path, *, keep_size_of: ProjectRow | None = None
+    ) -> ProjectRow:
         restore = archived_restore_target(self.base_dir, path)
         stem, archived_ts = core_utils.split_archive_entry_name(
             path,
@@ -2885,6 +2889,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             archived=True,
             restore_target=restore,
             archived_ts=archived_ts,
+            keep_size_of=keep_size_of,
         )
         row.name = stem
         row.is_fork, row.is_tmp, row.suffix = classify_name(row.name)

@@ -497,7 +497,11 @@ def _resolve_row_size(
     prev_size_bytes: int | None,
     prev_refresh_count: int,
     force_refresh: bool = False,
+    keep_size_of: ProjectRow | None = None,
 ) -> tuple[int, int]:
+    # A refresh count of 0 means the size was never measured.
+    if keep_size_of is not None and keep_size_of.size_refresh_count > 0:
+        return keep_size_of.size_bytes, keep_size_of.size_refresh_count
     prev_size = int(prev_size_bytes) if prev_size_bytes is not None else -1
     prev_count = max(0, int(prev_refresh_count))
     next_count = prev_count + 1
@@ -521,7 +525,10 @@ def project_row(
     prev_size_refresh_count: int = 0,
     force_size_refresh: bool = False,
     opened_ts_override: int | None = None,
+    keep_size_of: ProjectRow | None = None,
 ) -> ProjectRow:
+    """``keep_size_of`` takes the size from an earlier row of the same files
+    (after a rename or move) instead of walking them."""
     st = path.stat()
     mtime_ts = int(st.st_mtime)
     created_ts = int(getattr(st, "st_birthtime", st.st_ctime))
@@ -550,6 +557,7 @@ def project_row(
         prev_size_bytes,
         prev_size_refresh_count,
         force_refresh=force_size_refresh,
+        keep_size_of=keep_size_of,
     )
     name = path.name
     haystack_lower = build_row_haystack_lower(

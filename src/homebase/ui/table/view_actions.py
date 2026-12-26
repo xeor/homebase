@@ -99,6 +99,7 @@ def on_pick_category(
                     archived=row.archived,
                     restore_target=row.restore_target,
                     archived_ts=row.archived_ts,
+                    keep_size_of=row,
                 )
             )
         except (OSError, ValueError, TypeError):

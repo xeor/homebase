@@ -261,6 +261,7 @@ def on_rename_item(
             restore_target=source_row.restore_target,
             archived_ts=source_row.archived_ts,
             opened_ts_override=source_row.opened_ts,
+            keep_size_of=source_row,
         )
     except (
         OSError,

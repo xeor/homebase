@@ -351,3 +351,19 @@ def test_git_info_missing_dotgit_returns_dashes(tmp_path: Path) -> None:
     plain.mkdir()
     branch, dirty, ts = projects.git_info(plain, repo_dir=".")
     assert (branch, dirty, ts) == ("-", "-", 0)
+
+
+def test_project_row_keeps_a_known_size(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("BASE_DIR", str(tmp_path))
+    project = tmp_path / "p"
+    project.mkdir()
+    (project / "f").write_bytes(b"x" * 10)
+    # 9 refreshes: the next one would measure again.
+    known = projects.project_row(project, prev_size_bytes=77, prev_size_refresh_count=8)
+    assert (known.size_bytes, known.size_refresh_count) == (77, 9)
+
+    kept = projects.project_row(project, keep_size_of=known)
+    assert (kept.size_bytes, kept.size_refresh_count) == (77, 9)
+
+    known.size_refresh_count = 0  # never measured
+    assert projects.project_row(project, keep_size_of=known).size_bytes == 10
