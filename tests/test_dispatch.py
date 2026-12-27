@@ -37,7 +37,7 @@ class _App:
     def _run_custom_action(self, action_id: str) -> None:
         self.calls.append(("custom", action_id))
 
-    def action_open_selected(self) -> None:
+    def _open_selected_row(self) -> None:
         self.calls.append(("open", "open_selected"))
 
     def _jump_to_side_tab(self, top: str, child_key: str = "") -> None:

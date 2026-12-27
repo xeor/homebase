@@ -24,7 +24,7 @@ def dispatch_action(app: Any, action_id: str) -> None:
     if not aid:
         return
     if aid == "open_selected":
-        app.action_open_selected()
+        app._open_selected_row()
         return
     if aid.startswith("tab."):
         payload = aid[len("tab.") :]

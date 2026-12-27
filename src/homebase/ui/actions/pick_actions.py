@@ -53,6 +53,9 @@ def on_pick_actions(app: Any, value: str | None) -> None:
     if value.startswith("custom:"):
         dispatch_action(app, value.split(":", 1)[1])
         return
+    if value == "open_selected":
+        dispatch_action(app, value)
+        return
     ctx = getattr(app, "ctx", None)
     actions = getattr(ctx, "actions", {}) if ctx is not None else {}
     action = actions.get(value) if isinstance(actions, dict) else None

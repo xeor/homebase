@@ -44,3 +44,23 @@ async def test_edit_readme_button_is_on_the_readme_tab(tmp_path: Path) -> None:
         await _until(lambda: button.is_on_screen and button.size.height > 0)
         app._jump_to_side_tab("selected", child_key="notes")
         await _until(lambda: not button.is_on_screen)
+
+
+async def test_open_from_the_picker_opens_whatever_the_hotbar_has_selected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _running(tmp_path, "foo") as app:
+        opened: list[Path] = []
+        monkeypatch.setattr(
+            app, "_open_selected_in_tmux_mode", lambda row: opened.append(row.path) or True
+        )
+        app.custom_hotkeys = [
+            {"id": "a", "target": "delete", "favorite": True},
+            {"id": "b", "target": "open_selected", "favorite": True},
+        ]
+        app.query_one("#projects").focus()
+        await _until(app._table_is_active_focus)
+        assert app._selected_hotbar_slot_target() == "delete"
+        app._on_pick_actions("open_selected")
+        assert opened == [tmp_path / "foo"]
+        assert len(app.screen_stack) == 1

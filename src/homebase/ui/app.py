@@ -1246,7 +1246,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
                     f"{self._action_help_text(action_id, label)} "
                     f"(id=action:{action_id})",
                     (
-                        self.action_open_selected
+                        self._open_selected_row
                         if action_id == "open_selected"
                         else (lambda aid=action_id: self._on_pick_actions(aid))
                     ),
@@ -3227,6 +3227,9 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             if target and target not in {"open_selected", "action:open_selected"}:
                 self._dispatch_hotkey_target(target)
                 return
+        self._open_selected_row()
+
+    def _open_selected_row(self) -> None:
         if self._critical_job_active():
             self._log(
                 f"cannot open while critical job is running: {self._critical_job_label()}",
