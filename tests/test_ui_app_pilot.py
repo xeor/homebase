@@ -7,9 +7,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
+from textual.screen import Screen
 from textual.widgets import Button
 
 from homebase.ui.app import BApp
+from homebase.ui.screens.basic import ConfirmScreen
+from homebase.ui.screens.choices import SingleChoiceScreen
 
 
 async def _until(condition: Callable[[], bool]) -> None:
@@ -18,6 +21,16 @@ async def _until(condition: Callable[[], bool]) -> None:
             return
         await asyncio.sleep(0.01)
     raise AssertionError("timed out")
+
+
+async def _shown(app: BApp, kind: type[Screen]) -> Screen:
+    """The dialog on top, once it is drawn and can be answered."""
+    await _until(
+        lambda: isinstance(app.screen, kind)
+        and any(widget.size.height for widget in app.screen.query("*"))
+    )
+    assert isinstance(app.screen, kind)
+    return app.screen
 
 
 @asynccontextmanager
@@ -64,3 +77,44 @@ async def test_open_from_the_picker_opens_whatever_the_hotbar_has_selected(
         app._on_pick_actions("open_selected")
         assert opened == [tmp_path / "foo"]
         assert len(app.screen_stack) == 1
+
+
+def _worktree(base: Path, name: str, of: str) -> None:
+    (base / name).mkdir()
+    (base / name / ".base.yaml").write_text(
+        f"worktree:\n  of: {of}\n  branch: {name}\n", encoding="utf-8"
+    )
+
+
+async def test_archive_together_takes_every_selected_project(tmp_path: Path) -> None:
+    async with _running(tmp_path, "a", "b", "plain") as app:
+        _worktree(tmp_path, "a-x", of="a")
+        _worktree(tmp_path, "b-y", of="b")
+        app.multi_selected = {tmp_path / "a", tmp_path / "b", tmp_path / "plain"}
+        app._on_pick_actions("archive")
+        picker = await _shown(app, SingleChoiceScreen)
+        assert "a, b: 2 active worktree(s) — a-x, b-y" in picker.title
+        picker.dismiss("archive_together")
+        confirm = await _shown(app, ConfirmScreen)
+        left = sorted(p.name for p in tmp_path.iterdir() if p.name[0] not in "._")
+        assert left == ["plain"]
+        confirm.dismiss(True)
+        await _until(lambda: not (tmp_path / "plain").exists())
+        await _until(lambda: not app.action_worker_running)
+
+
+async def test_deworktree_first_covers_every_selected_project(tmp_path: Path, monkeypatch) -> None:
+    async with _running(tmp_path, "a", "b") as app:
+        _worktree(tmp_path, "a-x", of="a")
+        _worktree(tmp_path, "b-y", of="b")
+        app.multi_selected = {tmp_path / "a", tmp_path / "b"}
+        calls: list[tuple[str, list[str]]] = []
+        monkeypatch.setattr(
+            app,
+            "_run_family_deworktree_then",
+            lambda verb, worktrees, _paths: calls.append((verb, [p.name for p in worktrees])),
+        )
+        for verb in ("archive", "delete"):
+            app._on_pick_actions(verb)
+            (await _shown(app, SingleChoiceScreen)).dismiss("deworktree_first")
+            await _until(lambda: calls and calls[-1] == (verb, ["a-x", "b-y"]))

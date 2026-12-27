@@ -42,6 +42,13 @@ def _build_set_desc_side_info(app: Any, targets: list[ProjectRow]) -> str:
     return "\n".join(lines)
 
 
+def _family_title(verb: str, families: list[tuple[ProjectRow, list[Path]]]) -> str:
+    parents = ", ".join(row.name for row, _worktrees in families)
+    names = [path.name for _row, worktrees in families for path in worktrees]
+    more = f" (+{len(names) - 6} more)" if len(names) > 6 else ""
+    return f"{verb} {parents}: {len(names)} active worktree(s) — {', '.join(names[:6])}{more}"
+
+
 def on_pick_actions(app: Any, value: str | None) -> None:
     if not value or value.startswith("__hdr__") or value == "noop":
         return
@@ -291,17 +298,13 @@ def on_pick_actions(app: Any, value: str | None) -> None:
         parents = _parent_targets_with_children(targets)
         if not parents:
             return False
-        parent_row, worktrees = parents[0]
-        names = ", ".join(p.name for p in worktrees[:6])
-        if len(worktrees) > 6:
-            names += f" (+{len(worktrees) - 6} more)"
-        title = f"Delete {parent_row.name}: {len(worktrees)} active worktree(s) — {names}"
+        title = _family_title("Delete", parents)
         options = [
             ("delete_orphan", "Delete parent only (worktrees become orphaned)"),
             ("deworktree_first", "De-worktree all first, then delete parent"),
         ]
         paths = [r.path for r in targets]
-        worktree_paths_list = [wt for wt in worktrees]
+        worktree_paths_list = [wt for _row, worktrees in parents for wt in worktrees]
 
         def _on_choice(choice: str | None) -> None:
             if not choice:
@@ -327,17 +330,13 @@ def on_pick_actions(app: Any, value: str | None) -> None:
         parents = _parent_targets_with_children(targets)
         if not parents:
             return False
-        parent_row, worktrees = parents[0]
-        names = ", ".join(p.name for p in worktrees[:6])
-        if len(worktrees) > 6:
-            names += f" (+{len(worktrees) - 6} more)"
-        title = f"Archive {parent_row.name}: {len(worktrees)} active worktree(s) — {names}"
+        title = _family_title("Archive", parents)
         options = [
             ("deworktree_first", "De-worktree all first, then archive parent"),
             ("archive_together", "Archive parent + all worktrees together"),
         ]
         paths = [r.path for r in targets]
-        worktree_paths_list = [wt for wt in worktrees]
+        worktree_paths_list = [wt for _row, worktrees in parents for wt in worktrees]
 
         def _on_choice(choice: str | None) -> None:
             if not choice:
@@ -348,7 +347,11 @@ def on_pick_actions(app: Any, value: str | None) -> None:
                 app._run_family_deworktree_then("archive", worktree_paths_list, paths)
                 return
             if choice == "archive_together":
-                app._run_family_archive_together(parent_row.path, worktree_paths_list)
+                in_family = {row.path for row, _worktrees in parents} | set(worktree_paths_list)
+                app._run_family_archive_together(
+                    [(row.path, worktrees) for row, worktrees in parents],
+                    rest=[path for path in paths if path not in in_family],
+                )
                 return
 
         app.push_screen(SingleChoiceScreen(title, options), _on_choice)

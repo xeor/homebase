@@ -2021,9 +2021,12 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
 
     def _run_family_archive_together(
         self,
-        parent_path: Path,
-        worktrees: list[Path],
+        families: list[tuple[Path, list[Path]]],
+        *,
+        rest: list[Path],
     ) -> None:
+        """Archive each project with its worktrees, then ask about the
+        ``rest`` of the targets as usual."""
         from ..workspace.worktree_families import archive_family_together
 
         def _archive(base_dir: Path, src: Path) -> Path:
@@ -2031,33 +2034,41 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
                 base_dir, src, sync_tags=False, allow_worktree_children=True
             )
 
-        try:
-            self._busy_start("archive family together")
-            archived_parent, archived_worktrees = archive_family_together(
-                self.base_dir, parent_path, worktrees, archive_move=_archive
-            )
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            self._show_runtime_error("archive family together", exc)
-            return
-        finally:
-            if self._busy_depth > 0:
-                self._busy_stop()
-        moved = [parent_path, *worktrees]
-        self._remove_paths_local(moved)
-        for archived in (archived_parent, *archived_worktrees):
+        moved: list[Path] = []
+        for parent_path, worktrees in families:
             try:
-                self._upsert_row_local(self._build_archived_row_from_entry(archived))
-            except _ROW_BUILD_ERRORS:
-                pass
+                self._busy_start("archive family together")
+                archived_parent, archived_worktrees = archive_family_together(
+                    self.base_dir, parent_path, worktrees, archive_move=_archive
+                )
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                self._show_runtime_error(f"archive {parent_path.name} with worktrees", exc)
+                continue
+            finally:
+                if self._busy_depth > 0:
+                    self._busy_stop()
+            moved += [parent_path, *worktrees]
+            self._remove_paths_local([parent_path, *worktrees])
+            for archived in (archived_parent, *archived_worktrees):
+                try:
+                    self._upsert_row_local(self._build_archived_row_from_entry(archived))
+                except _ROW_BUILD_ERRORS:
+                    pass
+            self._log(
+                f"archived family: {parent_path.name} + {len(worktrees)} worktree(s)",
+                "info",
+            )
         self._request_tag_sync("archive family together")
         self._touch_rows_cache([], removed=moved)
         self._start_cache_refresh("archive family together", force=False)
-        self._log(
-            f"archived family: {parent_path.name} + {len(worktrees)} worktree(s)",
-            "info",
-        )
         self._refresh_table()
         self._refresh_side()
+        if rest:
+            title, details = self._build_bulk_confirm_payload("archive", rest)
+            self.push_screen(
+                self._confirm_screen_cls(title, details),
+                lambda ok: self._on_confirm_bulk(ok, "archive", rest),
+            )
 
     def _on_metadata_health_refresh_done(
         self,
