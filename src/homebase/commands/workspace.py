@@ -82,11 +82,17 @@ def cmd_archive_restore_entry(
     base_dir: Path,
     archived_path: str,
     *,
+    archive_require_entry: Callable[[Path, Path], None],
     archived_restore_target: Callable[[Path, Path], Path],
     confirm: Callable[[], None],
     archive_restore_internal: Callable[[Path, Path], Path],
 ) -> int:
     src = Path(archived_path).resolve()
+    try:
+        archive_require_entry(base_dir, src)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     target = archived_restore_target(base_dir, src)
     print(f"restore: {src}")
     print(f"     -> {target}")

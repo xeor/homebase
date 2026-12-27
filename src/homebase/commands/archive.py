@@ -598,6 +598,7 @@ def cmd_archive_restore_entry(base_dir: Path, archived_path: str) -> int:
     return commands_workspace.cmd_archive_restore_entry(
         base_dir,
         archived_path,
+        archive_require_entry=_archive_require_entry,
         archived_restore_target=archived_restore_target,
         confirm=confirm,
         archive_restore_internal=lambda bd, src: archive_restore_internal(bd, src),
