@@ -408,6 +408,7 @@ def compile_filter_expr(
             property_alias_set_fn=property_alias_set_fn,
             get_named_filter=get_named_filter,
             tag_ancestors_fn=tag_ancestors_fn,
+            extra_term_builders=extra_term_builders,
         )
         compiling_named.discard(name)
         if err:

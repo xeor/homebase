@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from homebase.core.constants import NAMED_FILTERS
 from homebase.core.models import ProjectRow
 from homebase.workspace.filter_compile import compile_filter_expr
 
@@ -67,3 +68,10 @@ def test_worktree_filter_non_equal_emits_hint() -> None:
     assert err is not None
     assert "not implemented" in err
     assert not any(pred(r) for r in _ROWS)
+
+
+def test_worktree_filters_work_inside_a_saved_filter(monkeypatch) -> None:
+    monkeypatch.setitem(NAMED_FILTERS, "fam", ":repo=foo")
+    monkeypatch.setitem(NAMED_FILTERS, "wt", ":worktree-of=foo")
+    assert _matches("@fam") == ["foo", "foo-featx", "foo-bug"]
+    assert _matches("@wt -bug") == ["foo-featx"]
