@@ -488,7 +488,14 @@ def _run_cli_pre_module(
     def _log(text: str, level: str = "info") -> None:
         print(f"[hook] {level}: {text}")
 
+    terminal = sys.stdout
+
     def _ask(*_args: object, **kwargs: object) -> str | None:
+        # The hook's own output is captured; a question must be seen.
+        with redirect_stdout(terminal):
+            return _ask_in_terminal(**kwargs)
+
+    def _ask_in_terminal(**kwargs: object) -> str | None:
         prompt_text = str(kwargs.get("prompt", "confirm?"))
         kind = str(kwargs.get("kind", "yes_no") or "yes_no")
         default = kwargs.get("default")

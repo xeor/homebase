@@ -543,3 +543,31 @@ def test_dispatch_pre_cancels_when_the_hook_crashes(tmp_path: Path, monkeypatch)
     assert out.cancelled is True
     assert app.errors == [("pre hook for rename", "division by zero")]
     assert app.pre_hook_running is False
+
+
+def test_dispatch_pre_cli_shows_the_question(tmp_path: Path, monkeypatch, capsys) -> None:
+    _write_hook(
+        tmp_path,
+        "pre_cli_ask",
+        "from homebase.core.models import PreResult\ndef run(ctx):\n"
+        "    value = ctx.ask(prompt='pick?', kind='choice', choices=['a', 'b'])\n"
+        "    return PreResult(decision='mutate', mutated_change={'new_name': value})\n",
+        timing="pre",
+    )
+    seen: list[str] = []
+
+    def answer(prompt: str = "") -> str:
+        seen.append(capsys.readouterr().out + prompt)
+        return "b"
+
+    monkeypatch.setattr("builtins.input", answer)
+    out = dispatch_pre_cli(
+        base_dir=tmp_path,
+        hook_specs={("pre", "rename"): [_pre_spec("pre_cli_ask")]},
+        event="rename",
+        targets=[],
+        change={"new_name": "x"},
+        view="active",
+    )
+    assert seen == ["pick?: a, b\n> "]
+    assert out.change["new_name"] == "b"
