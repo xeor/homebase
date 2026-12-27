@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from homebase.ui.app_events import AppEventsMixin
 from homebase.ui.query import selection_events
 from homebase.ui.side import panel
 
@@ -119,3 +120,15 @@ def test_git_details_are_shown_before_the_file_list_is_ready() -> None:
     app.side_selected_tab = "files"
     panel.on_selected_git_text_ready(app, token=1, git_text="newer")
     assert (app.side_git_text, app.refreshes) == ("newer", ["side"])
+
+
+def test_highlight_after_the_table_is_gone_is_ignored(monkeypatch) -> None:
+    handled: list[object] = []
+    monkeypatch.setattr(
+        selection_events, "on_data_table_row_highlighted", lambda _app, event: handled.append(event)
+    )
+    closing = SimpleNamespace(data_table=SimpleNamespace(is_attached=False))
+    live = SimpleNamespace(data_table=SimpleNamespace(is_attached=True))
+    AppEventsMixin().on_data_table_row_highlighted(closing)  # type: ignore[arg-type]  # test stub
+    AppEventsMixin().on_data_table_row_highlighted(live)  # type: ignore[arg-type]  # test stub
+    assert handled == [live]

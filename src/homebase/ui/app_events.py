@@ -15,7 +15,9 @@ class AppEventsMixin:
     def on_data_table_row_highlighted(
         self, event: DataTable.RowHighlighted
     ) -> None:
-        textual_ui_selection_events.on_data_table_row_highlighted(self, event)
+        # One queued as the app closes arrives after the widgets are gone.
+        if event.data_table.is_attached:
+            textual_ui_selection_events.on_data_table_row_highlighted(self, event)
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         textual_ui_selection_events.on_data_table_row_selected(self, event)
