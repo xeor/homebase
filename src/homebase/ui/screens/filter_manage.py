@@ -485,10 +485,10 @@ class FilterManageScreen(ModalScreen[str | None]):
         save_filter_query(_require_base_dir(), expr, name=name)
         self.named, _saved = load_saved_filter_queries(_require_base_dir())
         self.names = sorted(self.named.keys())
+        self._refresh()
         self.query_one("#filter_mgmt_hint", Static).update(
             f"[bold green]updated @{name}[/]"
         )
-        self._refresh()
 
     def action_delete_selected(self) -> None:
         if not self.names:
@@ -517,10 +517,10 @@ class FilterManageScreen(ModalScreen[str | None]):
         self.selected.discard(name)
         if self.index >= len(self.names):
             self.index = max(0, len(self.names) - 1)
+        self._refresh()
         self.query_one("#filter_mgmt_hint", Static).update(
             f"[bold green]deleted @{name}[/]"
         )
-        self._refresh()
 
     def _on_save_name(self, name: str | None, expr: str) -> None:
         nm = (name or "").strip()
@@ -533,10 +533,10 @@ class FilterManageScreen(ModalScreen[str | None]):
         self.named, _saved = load_saved_filter_queries(_require_base_dir())
         self.names = sorted(self.named.keys())
         self.selected.add(nm)
+        self._refresh()
         self.query_one("#filter_mgmt_hint", Static).update(
             f"[bold green]saved @{nm}[/]"
         )
-        self._refresh()
 
     def action_back(self) -> None:
         expr = self._composed_expr().strip()
