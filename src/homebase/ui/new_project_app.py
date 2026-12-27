@@ -15,6 +15,8 @@ from ..core.constants import MODE_ACTIVE
 from ..hooks.runtime import HookRunRecord
 from .actions import project_create
 from .context import UIContext, build_ui_context
+from .screens.basic import ConfirmScreen, InputScreen
+from .screens.choices import SingleChoiceScreen
 from .screens.new_project import NewProjectScreen
 
 
@@ -27,8 +29,12 @@ class NewProjectApp(App[tuple[str, Path | None, list[str]]]):
         self.base_dir = base_dir
         self.ctx = ctx if ctx is not None else build_ui_context(base_dir)
         self.start_new_mode = True
+        self._confirm_screen_cls = ConfirmScreen
+        self._input_screen_cls = InputScreen
+        self._single_choice_screen_cls = SingleChoiceScreen
         self.view_mode = MODE_ACTIVE
         self.hook_running: dict[str, float] = {}
+        self.pre_hook_running = False
         self.hook_recent: dict[tuple[str, str], list[HookRunRecord]] = {}
         self.new_project_running = False
         self._busy_depth = 0

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from ...core.models import HookTarget, ProjectRow
+from ...core.models import HookTarget, PreOutcome, ProjectRow
 from ...hooks import runtime as hooks_runtime
 from ...hooks.snapshot import snapshot_target
 from ...metadata.api import load_base_data
@@ -342,16 +342,25 @@ def _build_delete_snapshots(
     return delete_targets, removed_snapshots
 
 
-def _maybe_run_pre_delete_hook(
+def _run_pre_delete_hook(
     app: Any,
-    action: str,
     runnable_paths: list[Path],
-) -> tuple[list[HookTarget], dict[Path, dict[str, object]], bool]:
-    """Return (delete_targets, removed_snapshots, cancelled)."""
-    if action != "delete":
-        return [], {}, False
+    run: Callable[[list[HookTarget], dict[Path, dict[str, object]]], None],
+) -> None:
+    """Call ``run`` with (delete_targets, removed_snapshots) unless a hook
+    cancels the delete."""
     delete_targets, removed_snapshots = _build_delete_snapshots(app, runnable_paths)
-    pre_outcome = hooks_runtime.dispatch_pre(
+
+    def on_done(pre_outcome: PreOutcome) -> None:
+        if pre_outcome.cancelled:
+            app._log(f"delete cancelled by hook: {pre_outcome.reason}", "warn")
+            app._refresh_side()
+            return
+        # A hook may take long enough for another job to start.
+        if not _blocked_by_critical_job(app, "delete"):
+            run(delete_targets, removed_snapshots)
+
+    hooks_runtime.dispatch_pre(
         app,
         event="delete",
         targets=delete_targets,
@@ -360,12 +369,16 @@ def _maybe_run_pre_delete_hook(
             "removed_snapshots": removed_snapshots,
         },
         view=app.view_mode,
+        on_done=on_done,
     )
-    if pre_outcome.cancelled:
-        app._log(f"delete cancelled by hook: {pre_outcome.reason}", "warn")
-        app._refresh_side()
-        return delete_targets, removed_snapshots, True
-    return delete_targets, removed_snapshots, False
+
+
+def _blocked_by_critical_job(app: Any, action: str) -> bool:
+    if not critical_job_active(app):
+        return False
+    app._log(f"{action} not started: {critical_job_label(app)} is still running", "warn")
+    app._refresh_side()
+    return True
 
 
 def _finalize_bulk(
@@ -464,18 +477,10 @@ def on_confirm_bulk(
     if not cont:
         return
 
-    if critical_job_active(app):
-        app._log(f"{action} not started: {critical_job_label(app)} is still running", "warn")
-        app._refresh_side()
+    if _blocked_by_critical_job(app, action):
         return
 
     if _maybe_handle_async_action(app, action, runnable_paths):
-        return
-
-    delete_targets, removed_snapshots, cancelled = _maybe_run_pre_delete_hook(
-        app, action, runnable_paths
-    )
-    if cancelled:
         return
 
     cb = _BulkCallbacks(
@@ -491,6 +496,26 @@ def on_confirm_bulk(
         row_build_errors=row_build_errors,
         deworktree_internal=deworktree_internal,
     )
+    if action == "delete":
+        _run_pre_delete_hook(
+            app,
+            runnable_paths,
+            lambda targets, snapshots: _run_bulk(
+                app, action, runnable_paths, cb, targets, snapshots
+            ),
+        )
+        return
+    _run_bulk(app, action, runnable_paths, cb, [], {})
+
+
+def _run_bulk(
+    app: Any,
+    action: str,
+    runnable_paths: list[Path],
+    cb: _BulkCallbacks,
+    delete_targets: list[HookTarget],
+    removed_snapshots: dict[Path, dict[str, object]],
+) -> None:
     state = _BulkState()
     if action in _THREADED_ACTIONS:
         start_bulk_worker(

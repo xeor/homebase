@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from textual.widgets import Input
 
+from homebase.config.hooks import load_hook_specs
 from homebase.ui import new_project_app
+from homebase.ui.context import build_ui_context
 from homebase.ui.new_project_app import NewProjectApp
+from homebase.ui.screens.basic import ConfirmScreen
 from homebase.ui.screens.new_project import NewProjectScreen
 
 
@@ -97,3 +101,38 @@ def test_run_prints_errors_after_exit(
     err = capsys.readouterr().err
     assert "new project config: boom" in err
     assert "b new failed:\nplan failed" in err
+
+
+@pytest.mark.parametrize(("key", "created"), [("y", True), ("n", False)])
+async def test_pre_hook_can_ask_before_the_project_is_created(
+    tmp_path: Path, key: str, created: bool
+) -> None:
+    hook = tmp_path / ".homebase" / "hooks" / "pre" / "new_project" / "ask_first.py"
+    hook.parent.mkdir(parents=True)
+    hook.write_text(
+        "from homebase.core.models import PreResult\n"
+        "def run(ctx):\n"
+        "    if ctx.ask(prompt='sure?', kind='yes_no') != 'yes':\n"
+        "        return PreResult(decision='cancel', reason='no')\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".homebase" / "config.yaml").write_text(
+        "hooks_pre:\n  new_project:\n    - name: ask_first\n", encoding="utf-8"
+    )
+    ctx = replace(build_ui_context(tmp_path), hook_specs=load_hook_specs(tmp_path))
+    app = NewProjectApp(tmp_path, ctx=ctx)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.screen.dismiss(
+            {"input": "fresh", "source": "empty", "tags": [], "template": "", "after_create": "open"}
+        )
+        for _ in range(500):
+            if isinstance(app.screen, ConfirmScreen):
+                break
+            await asyncio.sleep(0.01)
+        assert isinstance(app.screen, ConfirmScreen)
+        assert not (tmp_path / "fresh").exists()
+        await pilot.press(key)
+        await _until_exit(pilot)
+    assert (tmp_path / "fresh").is_dir() is created
+    assert app.runtime_errors == []

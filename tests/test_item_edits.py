@@ -113,7 +113,7 @@ def test_on_rename_item_preserves_opened_ts_and_moves_mapping(tmp_path: Path) ->
             suffix=None,
         )
 
-    item_edits.on_rename_item(app, "beta", project_row=_project_row)
+    item_edits.on_rename_item(app, "beta", project_row=_project_row, then=lambda: None)
     assert app.moved_opened == (src, tmp_path / "beta")
     assert len(app._rows) == 1
     assert app._rows[0].opened_ts == 123
@@ -157,7 +157,7 @@ def test_on_rename_item_dispatches_post_hook_payload(tmp_path: Path, monkeypatch
         captured["view"] = view
 
     monkeypatch.setattr(item_edits.hooks_runtime, "dispatch_post", _capture_dispatch)
-    item_edits.on_rename_item(app, "beta", project_row=_project_row)
+    item_edits.on_rename_item(app, "beta", project_row=_project_row, then=lambda: None)
     assert captured["event"] == "rename"
     assert captured["view"] == "active"
     change = captured["change"]
@@ -198,9 +198,9 @@ def test_on_rename_item_pre_hook_cancel_stops_rename(tmp_path: Path, monkeypatch
     monkeypatch.setattr(
         item_edits.hooks_runtime,
         "dispatch_pre",
-        lambda *_args, **_kwargs: PreOutcome(cancelled=True, reason="blocked", change={}),
+        lambda *_args, on_done, **_kwargs: on_done(PreOutcome(cancelled=True, reason="blocked", change={})),
     )
-    item_edits.on_rename_item(app, "beta", project_row=_project_row)
+    item_edits.on_rename_item(app, "beta", project_row=_project_row, then=lambda: None)
     assert src.exists()
     assert not (tmp_path / "beta").exists()
 
@@ -238,7 +238,7 @@ def test_on_rename_item_pre_hook_mutate_path_used(tmp_path: Path, monkeypatch) -
     monkeypatch.setattr(
         item_edits.hooks_runtime,
         "dispatch_pre",
-        lambda *_args, **_kwargs: PreOutcome(
+        lambda *_args, on_done, **_kwargs: on_done(PreOutcome(
             cancelled=False,
             reason="",
             change={
@@ -247,9 +247,9 @@ def test_on_rename_item_pre_hook_mutate_path_used(tmp_path: Path, monkeypatch) -
                 "old_name": "alpha",
                 "new_name": "gamma",
             },
-        ),
+        )),
     )
-    item_edits.on_rename_item(app, "beta", project_row=_project_row)
+    item_edits.on_rename_item(app, "beta", project_row=_project_row, then=lambda: None)
     assert not src.exists()
     assert (tmp_path / "gamma").exists()
 

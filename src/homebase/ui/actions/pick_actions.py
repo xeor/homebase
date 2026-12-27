@@ -172,8 +172,9 @@ def on_pick_actions(app: Any, value: str | None) -> None:
         ) -> None:
             current = queue.pop(0)
             app.pending_rename_target = current
-            app._on_rename_item(value)
-            _prompt_next_rename(queue, done + 1, total)
+            app._on_rename_item(
+                value, then=lambda: _prompt_next_rename(queue, done + 1, total)
+            )
 
         _prompt_next_rename(list(paths), 0, len(paths))
         return True

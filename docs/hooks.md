@@ -125,9 +125,10 @@ Post:
 
 Pre:
 
-- Always blocking relative to the operation
+- The operation waits for the hooks. The TUI stays responsive, and refuses a
+  second operation with pre-hooks until the first is done
 - Sequential execution
-- `cancel` aborts operation
+- `cancel` or an error in the hook aborts the operation
 - `mutate` updates running `change` for subsequent pre-hooks and operation
 
 ## Pre Mutation Allowlist

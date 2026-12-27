@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, is_dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from ...core.models import ProjectRow
+from ...core.models import PreOutcome, ProjectRow
 from ...hooks import runtime as hooks_runtime
 from ...hooks.snapshot import snapshot_target
 from ...metadata.api import load_base_data
@@ -262,13 +262,36 @@ def on_new_project_submit(
     after_create = (
         str(payload.get("after_create", "open") or "open").strip() or "open"
     )
-    pre_outcome = hooks_runtime.dispatch_pre(
+    hooks_runtime.dispatch_pre(
         app,
         event="new_project",
         targets=[],
         change=_pre_hook_change(payload, ns, raw_input, explicit_name, after_create),
         view=app.view_mode,
+        on_done=lambda pre_outcome: _create_after_pre_hook(
+            app,
+            pre_outcome,
+            base_dir=base_dir,
+            payload=payload,
+            after_create=after_create,
+            ns=ns,
+            sources_cfg=sources_cfg,
+            ctx=ctx,
+        ),
     )
+
+
+def _create_after_pre_hook(
+    app: Any,
+    pre_outcome: PreOutcome,
+    *,
+    base_dir: Path,
+    payload: dict[str, object],
+    after_create: str,
+    ns: Namespace,
+    sources_cfg: dict[str, dict],
+    ctx: NewContext,
+) -> None:
     if pre_outcome.cancelled:
         _cancel_new_project(
             app, f"new project cancelled by hook: {pre_outcome.reason}"

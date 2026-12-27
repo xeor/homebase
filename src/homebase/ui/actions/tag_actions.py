@@ -6,7 +6,7 @@ from typing import Any, Callable
 
 import yaml
 
-from ...core.models import HookTarget, ProjectRow
+from ...core.models import HookTarget, PreOutcome, ProjectRow
 from ...hooks import runtime as hooks_runtime
 from ...hooks.snapshot import snapshot_target
 from ...metadata.api import load_base_data
@@ -329,13 +329,37 @@ def on_pick_tags(
         app._log("tag update cancelled", "warn")
         app._refresh_side()
         return
-    pre_outcome = hooks_runtime.dispatch_pre(
+    asked = plan
+    hooks_runtime.dispatch_pre(
         app,
         event="tag_change",
         targets=_build_pre_targets(app, paths),
         change={"plan": dict(plan)},
         view=app.view_mode,
+        on_done=lambda pre_outcome: _update_tags_after_pre_hook(
+            app,
+            pre_outcome,
+            asked,
+            paths,
+            base_dir=base_dir,
+            is_packed_archive_path=is_packed_archive_path,
+            load_base_meta=load_base_meta,
+            save_base_tags=save_base_tags,
+        ),
     )
+
+
+def _update_tags_after_pre_hook(
+    app: Any,
+    pre_outcome: PreOutcome,
+    plan: dict[str, str],
+    paths: list[Path],
+    *,
+    base_dir: Path,
+    is_packed_archive_path: Callable[[Path], bool],
+    load_base_meta: Callable[[Path], tuple[list[str], str, bool]],
+    save_base_tags: Callable[[Path, Path, list[str]], None],
+) -> None:
     if pre_outcome.cancelled:
         app._log(f"tag update cancelled by hook: {pre_outcome.reason}", "warn")
         app._refresh_side()

@@ -3,10 +3,11 @@ from __future__ import annotations
 import os
 import sqlite3
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from ...core.models import ProjectRow
+from ...core.models import PreOutcome, ProjectRow
 from ...hooks import runtime as hooks_runtime
 from ...hooks.snapshot import snapshot_target
 from ...metadata.api import load_base_data
@@ -180,41 +181,43 @@ def on_set_description(
     app._refresh_side()
 
 
-def on_rename_item(
-    app: Any,
-    value: str | None,
-    *,
-    project_row: Callable[..., ProjectRow],
-) -> None:
-    current = app.pending_rename_target
-    app.pending_rename_target = None
-    if current is None:
-        return
+@dataclass(frozen=True)
+class _Rename:
+    current: Path
+    target: Path
+    source_row: ProjectRow
+    old_note_path: Path | None
+    new_note_path: Path | None
+    rendered_note_cmd: str
+
+
+def _check_rename(app: Any, current: Path, value: str | None) -> _Rename | None:
+    """The rename to do, or None when it was refused (already reported)."""
     if value is None:
         _rename_abort(app, "rename cancelled", level="warn")
-        return
+        return None
     new_name = value.strip()
     if not new_name:
         _rename_abort(app, "empty name")
-        return
+        return None
     if "/" in new_name or "\\" in new_name:
         _rename_abort(app, "name must not contain path separators")
-        return
+        return None
 
     hit = app._find_row(current)
     if hit is None:
         _rename_abort(app, "source row not found")
-        return
+        return None
     rows, idx = hit
     source_row = rows[idx]
 
     target = current.parent / new_name
     if target == current:
         _rename_abort(app, "unchanged", level="warn")
-        return
+        return None
     if target.exists():
         _rename_abort(app, f"target project exists ({target.name})")
-        return
+        return None
 
     ok, reason, old_note_path, new_note_path, rendered_note_cmd = _rename_precheck(
         app,
@@ -224,20 +227,62 @@ def on_rename_item(
     )
     if not ok:
         _rename_abort(app, reason)
+        return None
+    return _Rename(
+        current=current,
+        target=target,
+        source_row=source_row,
+        old_note_path=old_note_path,
+        new_note_path=new_note_path,
+        rendered_note_cmd=rendered_note_cmd,
+    )
+
+
+def on_rename_item(
+    app: Any,
+    value: str | None,
+    *,
+    project_row: Callable[..., ProjectRow],
+    then: Callable[[], None],
+) -> None:
+    """Rename the pending target. ``then`` runs when that is finished,
+    refused or cancelled."""
+    current = app.pending_rename_target
+    app.pending_rename_target = None
+    rename = _check_rename(app, current, value) if current is not None else None
+    if rename is None:
+        then()
         return
 
-    pre_outcome = hooks_runtime.dispatch_pre(
+    def on_done(pre_outcome: PreOutcome) -> None:
+        _rename_after_pre_hook(app, pre_outcome, rename, project_row=project_row)
+        then()
+
+    hooks_runtime.dispatch_pre(
         app,
         event="rename",
-        targets=[snapshot_target(source_row, load_base_data(source_row.path))],
+        targets=[
+            snapshot_target(rename.source_row, load_base_data(rename.source_row.path))
+        ],
         change={
-            "old_path": current,
-            "new_path": target,
-            "old_name": current.name,
-            "new_name": target.name,
+            "old_path": rename.current,
+            "new_path": rename.target,
+            "old_name": rename.current.name,
+            "new_name": rename.target.name,
         },
         view=app.view_mode,
+        on_done=on_done,
     )
+
+
+def _rename_after_pre_hook(
+    app: Any,
+    pre_outcome: PreOutcome,
+    rename: _Rename,
+    *,
+    project_row: Callable[..., ProjectRow],
+) -> None:
+    current, target, source_row = rename.current, rename.target, rename.source_row
     if pre_outcome.cancelled:
         _rename_abort(app, pre_outcome.reason or "cancelled by hook")
         return
@@ -245,10 +290,11 @@ def on_rename_item(
     mutated_new_path = change.get("new_path")
     if isinstance(mutated_new_path, Path):
         target = mutated_new_path
-        new_name = target.name
     elif isinstance(mutated_new_path, str):
         target = Path(mutated_new_path)
-        new_name = target.name
+    if target.exists():
+        _rename_abort(app, f"target project exists ({target.name})")
+        return
 
     try:
         move_project(app.base_dir, current, target)
@@ -295,9 +341,9 @@ def on_rename_item(
             "new_path": target,
             "old_name": current.name,
             "new_name": target.name,
-            "old_note_path": old_note_path,
-            "new_note_path": new_note_path,
-            "rendered_note_cmd": rendered_note_cmd,
+            "old_note_path": rename.old_note_path,
+            "new_note_path": rename.new_note_path,
+            "rendered_note_cmd": rename.rendered_note_cmd,
         },
         view=app.view_mode,
     )

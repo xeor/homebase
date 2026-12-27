@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from homebase.core.models import ProjectRow, RestoreTargetExistsError
+from homebase.core.models import PreOutcome, ProjectRow, RestoreTargetExistsError
 from homebase.ui.actions import bulk_dispatch, restore
 
 
@@ -123,10 +123,11 @@ def confirm(app: App, action: str, paths: list[Path], **internal: Any) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_hooks(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Outcome:
-        cancelled = False
-
-    monkeypatch.setattr(bulk_dispatch.hooks_runtime, "dispatch_pre", lambda *_a, **_k: Outcome())
+    monkeypatch.setattr(
+        bulk_dispatch.hooks_runtime,
+        "dispatch_pre",
+        lambda *_a, on_done, **_k: on_done(PreOutcome(cancelled=False, reason="", change={})),
+    )
     monkeypatch.setattr(bulk_dispatch.hooks_runtime, "dispatch_post", lambda *_a, **_k: None)
 
 

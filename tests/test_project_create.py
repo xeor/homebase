@@ -85,7 +85,7 @@ def test_on_new_project_submit_aborts_on_pre_cancel(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(
         project_create.hooks_runtime,
         "dispatch_pre",
-        lambda *_args, **_kwargs: PreOutcome(cancelled=True, reason="nope", change={}),
+        lambda *_args, on_done, **_kwargs: on_done(PreOutcome(cancelled=True, reason="nope", change={})),
     )
 
     def _never_plan(*_args, **_kwargs):
@@ -215,7 +215,7 @@ def test_on_new_project_submit_applies_pre_mutation_before_plan(
     monkeypatch.setattr(
         project_create.hooks_runtime,
         "dispatch_pre",
-        lambda *_args, **_kwargs: PreOutcome(
+        lambda *_args, on_done, **_kwargs: on_done(PreOutcome(
             cancelled=False,
             reason="",
             change={
@@ -225,7 +225,7 @@ def test_on_new_project_submit_applies_pre_mutation_before_plan(
                 "post_commands": ["echo hello"],
                 "after_create": "stay",
             },
-        ),
+        )),
     )
 
     def _capture_plan(ns, raw_input, explicit_name, _sources_cfg, _ctx):

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, Callable
 
 from ..core import prompting
 from ..core.models import HookInfo, HookRuntime, HookTarget, PreOutcome, PreResult
@@ -58,7 +58,11 @@ def dispatch_pre(
     targets: list[HookTarget],
     change: dict[str, object],
     view: str,
-) -> PreOutcome:
+    on_done: Callable[[PreOutcome], None],
+) -> None:
+    """Run the pre hooks in a thread, then ``on_done`` in the UI thread.
+    Hooks use the UI thread (prompts, status), so it must never wait for
+    them. Without hooks ``on_done`` runs before this returns."""
     hook_specs = getattr(getattr(app, "ctx", None), "hook_specs", {})
     specs = list(hook_specs.get(("pre", event), []))
     selected = [
@@ -67,20 +71,32 @@ def dispatch_pre(
         if bool(spec.enabled) and (not spec.views or view in spec.views)
     ]
     if not selected:
-        return PreOutcome(cancelled=False, reason="", change=dict(change))
+        on_done(PreOutcome(cancelled=False, reason="", change=dict(change)))
+        return
+    if app.pre_hook_running:
+        reason = "another hook is still running"
+        on_done(PreOutcome(cancelled=True, reason=reason, change=dict(change)))
+        return
 
-    done = threading.Event()
-    out = PreOutcome(cancelled=False, reason="", change=dict(change))
+    def _done(outcome: PreOutcome | None, crash: BaseException | None) -> None:
+        app.pre_hook_running = False
+        if outcome is None:
+            if crash is not None:
+                app._show_runtime_error(f"pre hook for {event}", crash)
+            outcome = PreOutcome(cancelled=True, reason=str(crash), change=dict(change))
+        # As its own message, so an error in it is raised in the UI thread.
+        app.call_later(on_done, outcome)
 
     def _run() -> None:
-        nonlocal out
-        out = _run_pre_chain(app, event, list(targets), dict(change), view, selected)
-        done.set()
+        outcome: PreOutcome | None = None
+        try:
+            outcome = _run_pre_chain(app, event, list(targets), dict(change), view, selected)
+        finally:
+            if app.is_running:
+                app.call_from_thread(_done, outcome, sys.exception())
 
-    worker = threading.Thread(target=_run, daemon=True)
-    worker.start()
-    done.wait()
-    return out
+    app.pre_hook_running = True
+    threading.Thread(target=_run, daemon=True).start()
 
 
 def _run_pre_chain(

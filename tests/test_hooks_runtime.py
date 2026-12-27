@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from homebase.core.models import HookSpec, HookTarget
+from homebase.core.models import HookSpec, HookTarget, PreOutcome
 from homebase.hooks.runtime import dispatch_post, dispatch_post_cli, dispatch_pre, dispatch_pre_cli
 from homebase.metadata.api import load_base_data
 
@@ -59,8 +59,14 @@ class FakeApp:
         self.expected_stops = len(specs)
         self.done = threading.Event()
 
+    is_running = True
+    pre_hook_running = False
+
     def call_from_thread(self, fn, *args, **kwargs):
         return fn(*args, **kwargs)
+
+    def call_later(self, fn, *args) -> None:
+        fn(*args)
 
     def _log(self, text: str, level: str = "info") -> None:
         self.logs.append((level, text))
@@ -107,6 +113,19 @@ class FakePreApp(FakeApp):
             callback(first)
             return
         callback(True)
+
+
+def _run_pre(app: FakePreApp, **kwargs) -> PreOutcome:
+    done = threading.Event()
+    outcomes: list[PreOutcome] = []
+
+    def on_done(outcome: PreOutcome) -> None:
+        outcomes.append(outcome)
+        done.set()
+
+    dispatch_pre(app, **kwargs, on_done=on_done)
+    assert done.wait(5)
+    return outcomes[0]
 
 
 def _write_hook(base_dir: Path, name: str, body: str, *, timing: str = "post", event: str = "rename") -> None:
@@ -303,7 +322,7 @@ def test_dispatch_pre_cancel_stops_operation(tmp_path: Path) -> None:
         slow_warn_s=30.0,
     )
     app = FakePreApp(tmp_path, [spec])
-    out = dispatch_pre(
+    out = _run_pre(
         app,
         event="rename",
         targets=[],
@@ -332,7 +351,7 @@ def test_dispatch_pre_mutate_updates_change(tmp_path: Path) -> None:
         slow_warn_s=30.0,
     )
     app = FakePreApp(tmp_path, [spec])
-    out = dispatch_pre(
+    out = _run_pre(
         app,
         event="rename",
         targets=[],
@@ -361,7 +380,7 @@ def test_dispatch_pre_mutate_disallowed_key_ignored(tmp_path: Path) -> None:
         slow_warn_s=30.0,
     )
     app = FakePreApp(tmp_path, [spec])
-    out = dispatch_pre(
+    out = _run_pre(
         app,
         event="rename",
         targets=[],
@@ -449,7 +468,7 @@ def test_dispatch_pre_tui_ask_text_roundtrip(tmp_path: Path) -> None:
         slow_warn_s=30.0,
     )
     app = FakePreApp(tmp_path, [spec])
-    out = dispatch_pre(
+    out = _run_pre(
         app,
         event="rename",
         targets=[],
@@ -478,7 +497,7 @@ def test_dispatch_pre_tui_ask_choice_roundtrip(tmp_path: Path) -> None:
         slow_warn_s=30.0,
     )
     app = FakePreApp(tmp_path, [spec])
-    out = dispatch_pre(
+    out = _run_pre(
         app,
         event="rename",
         targets=[],
@@ -487,3 +506,40 @@ def test_dispatch_pre_tui_ask_choice_roundtrip(tmp_path: Path) -> None:
     )
     assert out.cancelled is False
     assert out.change["new_name"] == "a"
+
+
+def _pre_spec(name: str) -> HookSpec:
+    return HookSpec(
+        timing="pre", event="rename", name=name, source="custom", enabled=True,
+        views=(), config={}, slow_warn_s=30.0,
+    )
+
+
+def test_dispatch_pre_does_not_wait_for_the_hook(tmp_path: Path) -> None:
+    _write_hook(
+        tmp_path,
+        "slow",
+        "import time\ndef run(ctx):\n"
+        "    while not (ctx.base_dir / 'go').exists():\n        time.sleep(0.01)\n",
+        timing="pre",
+    )
+    app = FakePreApp(tmp_path, [_pre_spec("slow")])
+    done = threading.Event()
+    kwargs = {"event": "rename", "targets": [], "change": {}, "view": "active"}
+    dispatch_pre(app, **kwargs, on_done=lambda _outcome: done.set())
+    assert not done.is_set()
+    second = _run_pre(app, **kwargs)
+    assert (second.cancelled, second.reason) == (True, "another hook is still running")
+    (tmp_path / "go").touch()
+    assert done.wait(5)
+    assert app.pre_hook_running is False
+
+
+def test_dispatch_pre_cancels_when_the_hook_crashes(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(threading, "excepthook", lambda _args: None)
+    _write_hook(tmp_path, "crash", "def run(ctx):\n    1 / 0\n", timing="pre")
+    app = FakePreApp(tmp_path, [_pre_spec("crash")])
+    out = _run_pre(app, event="rename", targets=[], change={}, view="active")
+    assert out.cancelled is True
+    assert app.errors == [("pre hook for rename", "division by zero")]
+    assert app.pre_hook_running is False

@@ -144,7 +144,7 @@ def test_on_confirm_bulk_delete_respects_pre_hook_cancel(tmp_path: Path, monkeyp
     monkeypatch.setattr(
         bulk_dispatch.hooks_runtime,
         "dispatch_pre",
-        lambda *_args, **_kwargs: PreOutcome(cancelled=True, reason="blocked", change={}),
+        lambda *_args, on_done, **_kwargs: on_done(PreOutcome(cancelled=True, reason="blocked", change={})),
     )
 
     app = _DeleteApp()

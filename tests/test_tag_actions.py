@@ -84,7 +84,7 @@ def test_on_pick_tags_pre_hook_cancel_stops_update(tmp_path: Path, monkeypatch) 
     monkeypatch.setattr(
         tag_actions.hooks_runtime,
         "dispatch_pre",
-        lambda *_args, **_kwargs: PreOutcome(cancelled=True, reason="blocked", change={}),
+        lambda *_args, on_done, **_kwargs: on_done(PreOutcome(cancelled=True, reason="blocked", change={})),
     )
 
     tag_actions.on_pick_tags(

@@ -684,6 +684,7 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
     def _init_hooks_state(self) -> None:
         self.hook_recent: dict[tuple[str, str], list[HookRunRecord]] = {}
         self.hook_running: dict[str, float] = {}
+        self.pre_hook_running = False
         self.hook_refresh_last: dict[tuple[Path, str], float] = {}
 
     def _init_reconcile_state(self) -> None:
@@ -2872,11 +2873,14 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
             save_base_description=save_base_description,
         )
 
-    def _on_rename_item(self, value: str | None) -> None:
+    def _on_rename_item(
+        self, value: str | None, *, then: Callable[[], None]
+    ) -> None:
         textual_ui_item_edits.on_rename_item(
             self,
             value,
             project_row=project_row,
+            then=then,
         )
 
     def _build_archived_row_from_entry(

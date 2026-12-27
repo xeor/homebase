@@ -65,8 +65,8 @@ class _AppStub:
     def push_screen(self, screen, cb):
         self.pushed.append((screen, cb))
 
-    def _on_rename_item(self, _value: str | None) -> None:
-        pass
+    def _on_rename_item(self, _value: str | None, *, then) -> None:
+        self.after_rename = then
 
     def _build_bulk_confirm_payload(self, action: str, paths: list[Path]):
         return action, str(paths)
@@ -158,3 +158,14 @@ def test_rename_of_an_archived_row_starts_with_the_folder_name() -> None:
     app._find_row = lambda _path: ([app._selected], 0)  # type: ignore[method-assign]
     pick_actions.on_pick_actions(app, "rename_item")
     assert app.pushed[0][0].current_name == "2025-01-01_foo"
+
+
+def test_next_rename_waits_until_the_first_is_done() -> None:
+    app = _AppStub()
+    app._target_rows = lambda: [_Row(Path("/tmp/a")), _Row(Path("/tmp/b"))]  # type: ignore[method-assign]
+    pick_actions.on_pick_actions(app, "rename_item")
+    app.pushed[0][1]("new-a")
+    assert len(app.pushed) == 1
+    app.after_rename()
+    assert len(app.pushed) == 2
+    assert app.pending_rename_target == Path("/tmp/b")
