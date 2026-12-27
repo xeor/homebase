@@ -75,3 +75,10 @@ def test_worktree_filters_work_inside_a_saved_filter(monkeypatch) -> None:
     monkeypatch.setitem(NAMED_FILTERS, "wt", ":worktree-of=foo")
     assert _matches("@fam") == ["foo", "foo-featx", "foo-bug"]
     assert _matches("@wt -bug") == ["foo-featx"]
+
+
+def test_worktree_filters_ignore_case() -> None:
+    rows = [_row("MyApp"), _row("MyApp-x", worktree_of="MyApp"), _row("other")]
+    for expr, expected in ((":repo=MyApp", ["MyApp", "MyApp-x"]), (":worktree-of=myapp", ["MyApp-x"])):
+        pred, _err = compile_filter_expr(expr)
+        assert [row.name for row in rows if pred(row)] == expected

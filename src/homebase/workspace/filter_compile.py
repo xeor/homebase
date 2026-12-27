@@ -73,7 +73,7 @@ def _build_repo_term(op, value):
     name = value.strip()
     if not name:
         return "missing value for :repo", None
-    return None, (lambda row: row.name == name or row.worktree_of == name)
+    return None, (lambda row: name in (row.name.lower(), row.worktree_of.lower()))
 
 
 def _build_worktree_of_term(op, value):
@@ -82,7 +82,7 @@ def _build_worktree_of_term(op, value):
     name = value.strip()
     if not name:
         return "missing value for :worktree-of", None
-    return None, (lambda row: row.worktree_of == name)
+    return None, (lambda row: row.worktree_of.lower() == name)
 
 
 def query_uses_filter_syntax(text: str) -> bool:
