@@ -873,6 +873,13 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
                             compact=True,
                             flat=True,
                         )
+                        yield Button(
+                            "Edit README.md in $EDITOR",
+                            id="side_readme_edit",
+                            variant="primary",
+                            compact=True,
+                            flat=True,
+                        )
                     with Vertical(id="side_notes_panel"):
                         yield Button(
                             "Create note",
@@ -884,13 +891,6 @@ class BApp(AppActionsMixin, AppDisplayMixin, AppEventsMixin, App[tuple[str, Path
                         yield Button(
                             "Open note",
                             id="side_notes_open",
-                            variant="primary",
-                            compact=True,
-                            flat=True,
-                        )
-                        yield Button(
-                            "Edit README.md in $EDITOR",
-                            id="side_readme_edit",
                             variant="primary",
                             compact=True,
                             flat=True,
